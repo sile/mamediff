@@ -3,11 +3,14 @@
 ## Summary
 
 mamediff stops shipping a configuration file. The behaviors that are
-configuration today -- where the file holding the legend's show/hide state is
-recorded, whether the legend starts hidden, whether the binding just pressed
-is highlighted in it, and the `execute-command` actions `sile.jsonc` holds --
-become command-line flags, and key bindings become code rather than data: the
-set mamediff ships is the set it has, the same way `kk` has a fixed table.
+configuration today -- whether the legend starts hidden (which is where
+`init-legend`'s `hide` records it) and whether the binding just pressed is
+highlighted in it -- become command-line flags, and key bindings become code
+rather than data: the set mamediff ships is the set it has, the same way `kk`
+has a fixed table. The `execute-command` action goes with the file: a shell
+command run from inside the TUI is a tool for running a whole other tool, and
+on a program of this size it is the most flexible thing in it for the least
+need.
 
 What it changes is the contract that a user can rearrange mamediff from a file.
 After this RFC, `-c`/`MAMEDIFF_CONFIG_FILE`, `configs/default.jsonc`, and the
@@ -45,14 +48,16 @@ either file needs to be a file.
 `sile.jsonc` also shows what the file is actually used for: not rebinding, but
 adding commands. `(C)ommit` is a `fish -c` line running `daberu` and
 `git commit -F -`, and `(P)ush` is `git push origin $(...)`. Neither is
-general-purpose configuration -- they are one author's workflow, and they are
-in the shipped config only because the format is the only place a command can
-be put. A `--` prefix command line does the same job in the invocation, where
-the rest of one person's taste already lives.
+general-purpose configuration -- they are one author's workflow built out of
+two other tools, and running them from inside mamediff is the largest thing
+in it that a user's own shell already does. Keeping that power is what makes
+the format worth keeping, so dropping the format means dropping the action
+too.
 
 ## Design
 
-The design is a fixed binding table in code and a small set of flags.
+The design is a fixed binding table in code, a small set of flags, and one
+fewer action.
 
 ### Bindings in code
 
@@ -75,26 +80,18 @@ Every setting that was a file entry becomes a `noargs` flag, with the same
 name it had in the file:
 
 - `--hide-legend` (`MAMEDIFF_HIDE_LEGEND`), which is today
-  `setup.action.hide` in `default.jsonc` and `KK_HIDE_LEGEND` in `kk`'s
-  style; when present the legend starts hidden and `hide` is the whole of it,
-  so the `labels`/`highlight_active_binding` entries stop being read.
+  `setup.action.hide` in `default.jsonc`, and is `--hide-legend` with
+  `KK_HIDE_LEGEND` in `kk`; when present the legend starts hidden.
 - `--highlight-active-binding`, which is today
   `setup.action.highlight_active_binding` and is on in `sile.jsonc` only.
-- `--prefix <CHORD> <COMMAND>`, repeatable, which adds an `ExecuteCommand`
-  binding: for each one, the chord (in the same `"C-c"`/`"<UP>"` spelling the
-  table uses) and a shell command line are added to the table, and the label
-  is the chord followed by the command's first word, so a user can see the
-  binding in the legend without writing a label. Where the label does not fit
-  is a rendering question the legend's own box rules settle.
 
-What the flags are not is a way to name a binding's label or its context. The
-context is `@main` throughout the shipped files, and a flag that made a second
-context reachable would be a config file with different syntax.
+That is the whole list. The flags are not a way to name a binding's label or
+its context: the context is `@main` throughout the shipped files, and a flag
+that made a second context reachable would be a config file with different
+syntax.
 
-The `--prefix` command runs through the same `execute-command` path as today
-(the executing frame first, then the command, then the stdout/stderr panes,
-and a reload when it succeeds), which is the only behavior the flag needs to
-preserve.
+`init-legend`'s `labels` (`s(H)ow` / `(H)ide`) are dropped rather than made a
+flag. They are the text a key already says; the fixed table names it once.
 
 ### What goes
 
@@ -105,6 +102,16 @@ holds the binding table directly and `handle_event` reads it instead of
 `self.config.get_bindings(&self.context)`, so the `context` field and the
 `next_context` switch go with the file that made them worth having.
 
+`Action::ExecuteCommand` goes with them: `src/app.rs::execute_command`, the
+`preview` field it paints through, and the `mame::command::ExternalCommand`
+type the move plan would otherwise have to reimplement. `sile.jsonc`'s
+`(C)ommit` and `(P)ush` are typed into a shell beside mamediff instead.
+
+What is left of the setup action is `hide` and `highlight_active_binding`,
+which are the two flags above. If nothing else is left, `init-legend` and
+`Action::InitLegend` can go too and the flags set the two fields on
+`LegendWidget` at startup; whether that is worth a step is the plan's call.
+
 ## Alternatives
 
 **Keep the file and keep moving it into mamediff.** This is the status quo
@@ -112,17 +119,24 @@ with the `mame` types replaced by local ones -- the path
 [20261203-plan-move-to-tuinix-08-and-drop-mame](20261203-plan-move-to-tuinix-08-and-drop-mame.md)
 currently takes, and it puts the same parsing and matching code under a name
 mamediff owns. It is rejected because the code is not worth owning: the two
-files that use it are the author's taste, the format has no way to express a
-command without a file, and every future change to `Action` would have to
-keep the format's spelling and the code's enum in step.
+files that use it are the author's taste, and every future change to `Action`
+would have to keep the format's spelling and the code's enum in step.
+
+**Keep the file for `execute-command` alone, and hard-code the bindings.**
+This keeps the one thing the file is genuinely used for -- a command bound to
+a key -- and drops everything else. It is rejected because it pays more than
+it saves: `ExternalCommand`'s JSON shape, the preview panes, and the trigger
+strings stay, and the binding table has to be hard-coded anyway, so the file
+survives for one entry. It is the fallback if the command turns out to be
+missed, not the starting point.
 
 **Keep the file for bindings, and add only a flag for the commands.** This is
-the smaller change: `sile.jsonc`'s two commands move to the command line, and
-the bindings and legend settings stay in the file. It is rejected because it
-keeps the whole cost being paid -- the parser, the trigger matcher, the
-context name, the `{"env!": ...}` form -- to keep the one part that is least
-worth keeping, since the label is data that happens to live next to a
-binding rather than something a user needs to choose.
+the smaller change to the file's shape: `sile.jsonc`'s two commands move to
+the command line, and the bindings and legend settings stay in the file. It
+is rejected because it keeps the whole cost being paid -- the parser, the
+trigger matcher, the context name, the `{"env!": ...}` form -- to keep the
+one part that is least worth keeping, since the label is data that happens to
+live next to a binding rather than something a user needs to choose.
 
 **Read `$EDITOR`-style environment variables instead of flags.** It is
 cheaper than a file and has a following, but each setting becomes two names
@@ -136,22 +150,26 @@ same reason as the first alternative.
 
 ## Open questions
 
-- **Does `--prefix` earn its keep, or should the commands be hard-coded too?**
-  `sile.jsonc`'s `(C)ommit` and `(P)ush` are one person's workflow, and
-  hard-coding them would put a `daberu` dependency in mamediff. The expected
-  answer is that the flag stays, because a command that runs inside the TUI is
-  the one setting that cannot be spelled by a key mamediff already ships.
+- **Is `execute-command` really fine to drop?** It is the one power a user
+  loses outright rather than transfers to a flag, and `sile.jsonc` exists for
+  it. The expected answer is that it is fine: a commit or a push is a shell
+  away, mamediff sits next to the shell rather than replaces it, and the
+  preview panes it needs are the next thing to go. If it turns out to be
+  missed, the fallback in `Alternatives` is the shape to reopen with -- not a
+  new config format.
 - **Which labels win when the two files disagree?** The plan has to pick one:
   `default.jsonc`'s `(↑)      [k,C-p]` (the chord in the label) or
   `sile.jsonc`'s `(↑)` (the chord in the legend's own column). The expected
   answer is `default.jsonc`'s, since it is the file a first-time user meets.
   The triggers of the two files also differ (`s`, `t`, `C-c`), and the same
   choice has to be made for them.
-- **What does `--prefix` do when its chord is already bound?** `kk` makes an
-  unbound key inert and reports it; mamediff today takes the first match. The
-  expected answer is that a flag's binding is looked up after the built-in
-  table, so a flag cannot shadow a shipped key, and a chord that collides is
-  reported on startup rather than silently losing.
+- **Which action types survive the removal?** `execute-command` is the only
+  one that reaches outside mamediff, so dropping it is a decision about
+  mamediff's scope. Every other variant (`quit`, `recenter`, the moves,
+  `toggle-expand`, `stage`, `discard`, `unstage`, `toggle-legend`) is mamediff
+  operating on the diff, and those stay. Folded into this RFC rather than
+  looked at one by one: the flexibility worth cutting is the ability to add a
+  behavior, not the behaviors mamediff has.
 - **Does the migration need to keep reading an existing `MAMEDIFF_CONFIG_FILE`
   for a release?** A user with a config file today loses it on upgrade with no
   warning. The expected answer is that the file is dropped at once, with the
