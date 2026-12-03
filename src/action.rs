@@ -19,7 +19,6 @@ pub enum Action {
         label_hide: String,
         highlight_active_binding: bool,
     },
-    ExecuteCommand(mame::command::ExternalCommand),
 }
 
 impl Action {
@@ -37,7 +36,6 @@ impl Action {
             Self::Unstage => tree.can_unstage(),
             Self::ToggleLegend => true,
             Self::InitLegend { .. } => true,
-            Self::ExecuteCommand(_) => true,
         }
     }
 }
@@ -81,7 +79,6 @@ impl<'text, 'raw> TryFrom<nojson::RawJsonValue<'text, 'raw>> for Action {
                     highlight_active_binding,
                 })
             }
-            "execute-command" => Ok(Self::ExecuteCommand(value.try_into()?)),
             type_name => Err(ty.invalid(format!("unknown action type: {type_name:?}"))),
         }
     }

@@ -61,43 +61,6 @@
         "action": {"type": "unstage"},
       },
       {
-        "label": "(C)ommit",
-        "triggers": ["C"],
-        "action": {
-          "type": "execute-command",
-          "command": "fish",
-          "args": [
-            "-c",
-            [
-              "git diff --cached",
-              "| daberu",
-              "  -s 'Generate only a conventional commit message from the git diff. ",
-              "Output format: <type>: <description>. ",
-              "Types: feat, fix, docs, style, refactor, test, chore. ",
-              "Match recent commit style and language. ",
-              "Under 80 characters. ",
-              "No explanations or commentary or ``` ... ``` format. ",
-              "If AGENTS.md specifies commit message rules, those rules take precedence.'",
-              "  -e 'git log --oneline -10'",
-              "  --enable-agents-md",
-              "| git commit -F -",
-            ],
-          ],
-          "stderr": {"type": "file", "path": [{"env!": "HOME"}, "/.stderr"]},
-          "envs": {"DABERU_LOG_PATH": ""},
-        },
-      },
-      {
-        "label": "(P)ush",
-        "triggers": ["P"],
-        "action": {
-          "type": "execute-command",
-          "command": "fish",
-          "args": ["-c", "git push origin (git branch --show-current)"],
-          "stderr": {"type": "file", "path": [{"env!": "HOME"}, "/.stderr"]},
-        },
-      },
-      {
         "triggers": ["h"],
         "action": {"type": "toggle-legend"},
       },

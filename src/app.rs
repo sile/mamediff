@@ -19,7 +19,6 @@ pub struct App {
     frame_row_start: usize,
     tree: DiffTreeWidget,
     legend: LegendWidget,
-    preview: Option<mame::preview::TextPreview>,
 }
 
 impl App {
@@ -35,7 +34,6 @@ impl App {
             frame_row_start: 0,
             tree,
             legend: LegendWidget::default(),
-            preview: None,
         })
     }
 
@@ -64,9 +62,6 @@ impl App {
         self.tree.render(&mut canvas);
 
         let mut frame = canvas.into_frame();
-        if let Some(preview) = &mut self.preview {
-            preview.render(&mut frame)?;
-        }
         if let Some(bindings) = self.config.get_bindings(&self.context) {
             self.legend
                 .render(&mut frame, bindings, self.current_binding_index, &self.tree)?;
@@ -176,35 +171,7 @@ impl App {
                 self.legend.hide = hide;
                 self.legend.highlight_active_binding = highlight_active_binding;
             }
-            Action::ExecuteCommand(a) => {
-                self.execute_command(&a)?;
-            }
         }
-        Ok(())
-    }
-
-    fn execute_command(&mut self, command: &mame::command::ExternalCommand) -> Result<()> {
-        let executing_pane = mame::preview::TextPreviewPane::new(
-            "executing",
-            &format!("$ {}", command.command_line()),
-        );
-        self.preview = Some(mame::preview::TextPreview::new(Some(executing_pane), None));
-        self.render()?;
-
-        let output = command.execute()?;
-
-        if output.status.success() {
-            self.tree.reload()?;
-        }
-
-        let stdout_pane =
-            mame::preview::TextPreviewPane::new("stdout", &String::from_utf8_lossy(&output.stdout));
-        let stderr_pane =
-            mame::preview::TextPreviewPane::new("stderr", &String::from_utf8_lossy(&output.stderr));
-        self.preview = Some(mame::preview::TextPreview::new(
-            Some(stdout_pane),
-            Some(stderr_pane),
-        ));
         Ok(())
     }
 
