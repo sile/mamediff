@@ -406,15 +406,18 @@ impl DiffTreeNode {
     {
         self.check_cursor(cursor)?;
 
-        let invalid = || {
-            Error::new(format!(
-                "invalid cursor: path={:?}, cursor={:?}",
-                self.path, cursor.path
-            ))
-        };
+        fn invalid(path: &NodePath, cursor: &NodePath) -> Error {
+            Error::new(format!("invalid cursor: path={path:?}, cursor={cursor:?}"))
+        }
         if let Some(i) = cursor.path.get(self.path.len()) {
-            let child_node = self.children.get(i).ok_or_else(&invalid)?;
-            let child_content = content.children().get(i).ok_or_else(&invalid)?;
+            let child_node = self
+                .children
+                .get(i)
+                .ok_or_else(|| invalid(&self.path, &cursor.path))?;
+            let child_content = content
+                .children()
+                .get(i)
+                .ok_or_else(|| invalid(&self.path, &cursor.path))?;
             child_node.can_alter(cursor, child_content)
         } else {
             Ok(content.can_alter())
