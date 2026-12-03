@@ -32,9 +32,10 @@ Concretely, when this plan is finished:
   being pasted in so the gaps are blank (see
   [kk's `render_legend`](https://github.com/sile/kk/blob/main/src/render.rs)).
 - The legend keeps mamediff's live list: which bindings are applicable to the
-  current cursor decides what is shown, `InitLegend`'s `hide`/`labels`/`highlight_active_binding`
-  still work, and the per-binding label still comes from the config file --
-  only the drawing and the box layout come from `kk`.
+  current cursor decides what is shown, and the per-binding label still comes
+  from the config file -- only the drawing and the box layout come from `kk`.
+  The legend's border is written with plain characters, not box-drawing
+  glyphs, so a row string is the same text in the source and on screen.
 - `cargo test` passes against `tuinix` 0.8, including the frame-snapshot tests
   that today assert on the rendered frame.
 
@@ -82,8 +83,8 @@ lands first or in parallel: the new code in this plan returns the local
       strings (mamediff's live, applicability-filtered list) plus the bottom
       border, a `legend_size`/`full_legend_size` pair decides from the frame
       size whether the box fits whole, and `render_legend` paints it into a
-      frame of its own and pastes it into the top-right corner; keep
-      `highlight_active_binding` as a styled run inside the row it marks.
+      frame of its own and pastes it into the top-right corner. The border is
+      plain characters, not box-drawing glyphs.
 - [ ] Drop `mame` from `Cargo.toml`, run `cargo build --all-targets` and
       `cargo test` to find leftovers, and add the frame tests that pin the
       legend's corner placement and its nothing-when-it-does-not-fit rule.
