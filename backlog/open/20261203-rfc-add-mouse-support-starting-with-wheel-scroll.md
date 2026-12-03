@@ -104,7 +104,7 @@ second kind of trigger for no user's benefit.
 
 Add one legend entry, without a chord, showing that the wheel scrolls. The
 legend is the binding table read as rows,
-[20261203-rfc-simplify-the-config-file-format](20261203-rfc-simplify-the-config-file-format.md)
+[20261203-rfc-simplify-the-config-file-format](../closed/20261203-rfc-simplify-the-config-file-format.md)
 having made it one table rather than a widget fed from a file. The scroll is
 a `match` arm and not a row of that table, so this is one more row mamediff
 lists beside the table, not a row inside it. It is drawn where the binding
@@ -152,7 +152,7 @@ being mapped.
 - **How many rows is one notch?** Three is the pager default and the number
   the plan should start with. It stays a constant: there is no config file
   after
-  [20261203-rfc-simplify-the-config-file-format](20261203-rfc-simplify-the-config-file-format.md),
+  [20261203-rfc-simplify-the-config-file-format](../closed/20261203-rfc-simplify-the-config-file-format.md),
   and the step is not worth a flag of its own.
 - **What scrolls when the legend is shown?** The legend and the preview
   occupy the right and the bottom of the frame; a wheel anywhere in the
