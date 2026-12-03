@@ -225,7 +225,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn frame_line() -> orfail::Result<()> {
+    fn frame_line() -> crate::error::Result<()> {
         let mut line = FrameLine::new();
 
         line.draw_token(2, Token::new("foo"));

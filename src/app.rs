@@ -1,9 +1,12 @@
 use mame::action::{BindingConfig, BindingContextName};
-use orfail::OrFail;
 use tuinix::{Terminal, TerminalEvent};
 
 use crate::{
-    action::Action, canvas::Canvas, widget_diff_tree::DiffTreeWidget, widget_legend::LegendWidget,
+    action::Action,
+    canvas::Canvas,
+    error::{Error, Result},
+    widget_diff_tree::DiffTreeWidget,
+    widget_legend::LegendWidget,
 };
 
 #[derive(Debug)]
@@ -20,9 +23,9 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(config: BindingConfig<Action>) -> orfail::Result<Self> {
-        let terminal = Terminal::new().or_fail()?;
-        let tree = DiffTreeWidget::new(terminal.size()).or_fail()?;
+    pub fn new(config: BindingConfig<Action>) -> Result<Self> {
+        let terminal = Terminal::new()?;
+        let tree = DiffTreeWidget::new(terminal.size())?;
         Ok(Self {
             terminal,
             context: config.initial_context().clone(),
@@ -36,23 +39,23 @@ impl App {
         })
     }
 
-    pub fn run(mut self) -> orfail::Result<()> {
+    pub fn run(mut self) -> Result<()> {
         if let Some(action) = self.config.setup_action().cloned() {
-            self.handle_action(action).or_fail()?;
+            self.handle_action(action)?;
         }
-        self.render().or_fail()?;
+        self.render()?;
 
         while !self.exit {
-            let Some(event) = self.terminal.poll_event(&[], &[], None).or_fail()? else {
+            let Some(event) = self.terminal.poll_event(&[], &[], None)? else {
                 continue;
             };
-            self.handle_event(event).or_fail()?;
+            self.handle_event(event)?;
         }
 
         Ok(())
     }
 
-    fn render(&mut self) -> orfail::Result<()> {
+    fn render(&mut self) -> Result<()> {
         if self.terminal.size().is_empty() {
             return Ok(());
         }
@@ -62,29 +65,31 @@ impl App {
 
         let mut frame = canvas.into_frame();
         if let Some(preview) = &mut self.preview {
-            preview.render(&mut frame).or_fail()?;
+            preview.render(&mut frame)?;
         }
         if let Some(bindings) = self.config.get_bindings(&self.context) {
             self.legend
-                .render(&mut frame, bindings, self.current_binding_index, &self.tree)
-                .or_fail()?;
+                .render(&mut frame, bindings, self.current_binding_index, &self.tree)?;
         }
 
-        self.terminal.draw(frame).or_fail()?;
+        self.terminal.draw(frame)?;
 
         Ok(())
     }
 
-    fn handle_event(&mut self, event: TerminalEvent) -> orfail::Result<()> {
+    fn handle_event(&mut self, event: TerminalEvent) -> Result<()> {
         match event {
             TerminalEvent::Resize(size) => {
                 let cursor_row = self.tree.cursor_row();
                 let rows = size.rows;
                 self.frame_row_start = cursor_row.saturating_sub(rows / 2);
-                self.render().or_fail()
+                self.render()
             }
             TerminalEvent::Input(input) => {
-                let bindings = self.config.get_bindings(&self.context).or_fail()?;
+                let bindings = self
+                    .config
+                    .get_bindings(&self.context)
+                    .ok_or_else(|| Error::new("no bindings for the current context"))?;
                 if let Some((index, binding)) =
                     bindings.iter().enumerate().find(|(_, b)| b.matches(input))
                 {
@@ -94,24 +99,24 @@ impl App {
                     if let Some(action) = action {
                         self.current_binding_index = Some(index);
                         if self.legend.highlight_active_binding {
-                            self.render().or_fail()?;
+                            self.render()?;
                         }
-                        self.handle_action(action).or_fail()?;
+                        self.handle_action(action)?;
                         self.current_binding_index = None;
                     }
 
                     if let Some(context) = next_context {
                         self.context = context;
                     }
-                    self.render().or_fail()?;
+                    self.render()?;
                 }
                 Ok(())
             }
-            _ => Err(orfail::Failure::new(format!("unexpected event: {event:?}"))),
+            _ => Err(Error::new(format!("unexpected event: {event:?}"))),
         }
     }
 
-    fn handle_action(&mut self, action: Action) -> orfail::Result<()> {
+    fn handle_action(&mut self, action: Action) -> Result<()> {
         match action {
             Action::Quit => {
                 self.exit = true;
@@ -120,12 +125,12 @@ impl App {
                 self.recenter();
             }
             Action::MoveUp => {
-                if self.tree.cursor_up().or_fail()? {
+                if self.tree.cursor_up()? {
                     self.scroll_if_need();
                 }
             }
             Action::MoveDown => {
-                if self.tree.cursor_down().or_fail()? {
+                if self.tree.cursor_down()? {
                     self.scroll_if_need();
                 }
             }
@@ -135,25 +140,25 @@ impl App {
                 }
             }
             Action::MoveRight => {
-                if self.tree.cursor_right().or_fail()? {
+                if self.tree.cursor_right()? {
                     self.scroll_if_need();
                 }
             }
             Action::ToggleExpand => {
-                self.tree.toggle().or_fail()?;
+                self.tree.toggle()?;
             }
             Action::Stage => {
-                if self.tree.stage().or_fail()? {
+                if self.tree.stage()? {
                     self.scroll_if_need();
                 }
             }
             Action::Discard => {
-                if self.tree.discard().or_fail()? {
+                if self.tree.discard()? {
                     self.scroll_if_need();
                 }
             }
             Action::Unstage => {
-                if self.tree.unstage().or_fail()? {
+                if self.tree.unstage()? {
                     self.scroll_if_need();
                 }
             }
@@ -172,24 +177,24 @@ impl App {
                 self.legend.highlight_active_binding = highlight_active_binding;
             }
             Action::ExecuteCommand(a) => {
-                self.execute_command(&a).or_fail()?;
+                self.execute_command(&a)?;
             }
         }
         Ok(())
     }
 
-    fn execute_command(&mut self, command: &mame::command::ExternalCommand) -> orfail::Result<()> {
+    fn execute_command(&mut self, command: &mame::command::ExternalCommand) -> Result<()> {
         let executing_pane = mame::preview::TextPreviewPane::new(
             "executing",
             &format!("$ {}", command.command_line()),
         );
         self.preview = Some(mame::preview::TextPreview::new(Some(executing_pane), None));
-        self.render().or_fail()?;
+        self.render()?;
 
-        let output = command.execute().or_fail()?;
+        let output = command.execute()?;
 
         if output.status.success() {
-            self.tree.reload().or_fail()?;
+            self.tree.reload()?;
         }
 
         let stdout_pane =

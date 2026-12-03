@@ -1,11 +1,11 @@
 use std::cmp::Ordering;
 
-use orfail::OrFail;
 use tuinix::{TerminalSize, TerminalStyle};
 
 use crate::{
     canvas::{Canvas, Token},
     diff::{ChunkDiff, ContentDiff, Diff, FileDiff, LineDiff},
+    error::{Error, Result},
     git,
 };
 
@@ -18,7 +18,7 @@ pub struct DiffTreeWidget {
 }
 
 impl DiffTreeWidget {
-    pub fn new(terminal_size: TerminalSize) -> orfail::Result<Self> {
+    pub fn new(terminal_size: TerminalSize) -> Result<Self> {
         let mut this = Self {
             unstaged_diff: PhasedDiff {
                 phase: DiffPhase::Unstaged,
@@ -31,8 +31,8 @@ impl DiffTreeWidget {
             root_node: DiffTreeNode::new_root_node(),
             cursor: Cursor::root(),
         };
-        this.reload().or_fail()?;
-        this.expand_if_possible(terminal_size).or_fail()?;
+        this.reload()?;
+        this.expand_if_possible(terminal_size)?;
         Ok(this)
     }
 
@@ -81,30 +81,30 @@ impl DiffTreeWidget {
             .is_some_and(|b| b)
     }
 
-    pub fn cursor_up(&mut self) -> orfail::Result<bool> {
+    pub fn cursor_up(&mut self) -> Result<bool> {
         if let Some(new_cursor) = self.root_node.cursor_up(&self.cursor) {
             self.cursor = new_cursor;
-            self.expand_parent().or_fail()?;
+            self.expand_parent()?;
             Ok(true)
         } else {
             Ok(false)
         }
     }
 
-    pub fn cursor_down(&mut self) -> orfail::Result<bool> {
+    pub fn cursor_down(&mut self) -> Result<bool> {
         if let Some(new_cursor) = self.root_node.cursor_down(&self.cursor) {
             self.cursor = new_cursor;
-            self.expand_parent().or_fail()?;
+            self.expand_parent()?;
             Ok(true)
         } else {
             Ok(false)
         }
     }
 
-    pub fn cursor_right(&mut self) -> orfail::Result<bool> {
+    pub fn cursor_right(&mut self) -> Result<bool> {
         if let Some(new_cursor) = self.root_node.cursor_right(&self.cursor) {
             self.cursor = new_cursor;
-            self.expand_parent().or_fail()?;
+            self.expand_parent()?;
             Ok(true)
         } else {
             Ok(false)
@@ -125,55 +125,49 @@ impl DiffTreeWidget {
         self.root_node.cursor_row(&self.cursor) - root_node_offset
     }
 
-    pub fn toggle(&mut self) -> orfail::Result<()> {
-        self.root_node.toggle(&self.cursor).or_fail()
+    pub fn toggle(&mut self) -> Result<()> {
+        self.root_node.toggle(&self.cursor)
     }
 
-    pub fn stage(&mut self) -> orfail::Result<bool> {
+    pub fn stage(&mut self) -> Result<bool> {
         if !self.can_stage_or_discard() {
             return Ok(false);
         }
-        self.root_node.children[0]
-            .stage(&self.cursor, &self.unstaged_diff.diff)
-            .or_fail()?;
-        self.reload().or_fail()?;
+        self.root_node.children[0].stage(&self.cursor, &self.unstaged_diff.diff)?;
+        self.reload()?;
         Ok(true)
     }
 
-    pub fn discard(&mut self) -> orfail::Result<bool> {
+    pub fn discard(&mut self) -> Result<bool> {
         if !self.can_stage_or_discard() {
             return Ok(false);
         }
-        self.root_node.children[0]
-            .discard(&self.cursor, &self.unstaged_diff.diff)
-            .or_fail()?;
-        self.reload().or_fail()?;
+        self.root_node.children[0].discard(&self.cursor, &self.unstaged_diff.diff)?;
+        self.reload()?;
         Ok(true)
     }
 
-    pub fn unstage(&mut self) -> orfail::Result<bool> {
+    pub fn unstage(&mut self) -> Result<bool> {
         if !self.can_unstage() {
             return Ok(false);
         }
-        self.root_node.children[1]
-            .unstage(&self.cursor, &self.staged_diff.diff)
-            .or_fail()?;
-        self.reload().or_fail()?;
+        self.root_node.children[1].unstage(&self.cursor, &self.staged_diff.diff)?;
+        self.reload()?;
         Ok(true)
     }
 
-    fn expand_if_possible(&mut self, terminal_size: TerminalSize) -> orfail::Result<()> {
-        if !self.cursor_right().or_fail()? {
+    fn expand_if_possible(&mut self, terminal_size: TerminalSize) -> Result<()> {
+        if !self.cursor_right()? {
             return Ok(());
         }
 
         loop {
-            self.root_node.toggle(&self.cursor).or_fail()?;
+            self.root_node.toggle(&self.cursor)?;
             if self.rows() > terminal_size.rows {
-                self.root_node.toggle(&self.cursor).or_fail()?;
+                self.root_node.toggle(&self.cursor)?;
                 break;
             }
-            if !self.cursor_down().or_fail()? {
+            if !self.cursor_down()? {
                 break;
             }
         }
@@ -182,9 +176,9 @@ impl DiffTreeWidget {
         Ok(())
     }
 
-    fn expand_parent(&mut self) -> orfail::Result<()> {
+    fn expand_parent(&mut self) -> Result<()> {
         if let Some(parent) = self.cursor.parent() {
-            self.root_node.get_node_mut(&parent).or_fail()?.expanded = true;
+            self.root_node.get_node_mut(&parent)?.expanded = true;
         }
         Ok(())
     }
@@ -194,9 +188,9 @@ impl DiffTreeWidget {
         self.root_node.rows() - root_node_offset
     }
 
-    pub fn reload(&mut self) -> orfail::Result<()> {
+    pub fn reload(&mut self) -> Result<()> {
         let old = self.clone();
-        let (unstaged_diff, staged_diff) = git::unstaged_and_staged_diffs().or_fail()?;
+        let (unstaged_diff, staged_diff) = git::unstaged_and_staged_diffs()?;
 
         self.unstaged_diff.diff = unstaged_diff;
         self.staged_diff.diff = staged_diff;
@@ -227,7 +221,7 @@ impl DiffTreeWidget {
             }
         }
 
-        self.expand_parent().or_fail()?;
+        self.expand_parent()?;
 
         Ok(())
     }
@@ -396,26 +390,35 @@ impl DiffTreeNode {
         }
     }
 
-    fn check_cursor(&self, cursor: &Cursor) -> orfail::Result<()> {
-        cursor.path.starts_with(&self.path).or_fail_with(|()| {
-            format!(
+    fn check_cursor(&self, cursor: &Cursor) -> Result<()> {
+        if !cursor.path.starts_with(&self.path) {
+            return Err(Error::new(format!(
                 "invalid cursor: path={:?}, cursor={:?}",
                 self.path, cursor.path
-            )
-        })?;
+            )));
+        }
         Ok(())
     }
 
-    fn can_alter<T>(&self, cursor: &Cursor, content: &T) -> orfail::Result<bool>
+    fn can_alter<T>(&self, cursor: &Cursor, content: &T) -> Result<bool>
     where
         T: DiffTreeNodeContent,
     {
-        self.check_cursor(cursor).or_fail()?;
+        self.check_cursor(cursor)?;
 
+        fn invalid(path: &NodePath, cursor: &NodePath) -> Error {
+            Error::new(format!("invalid cursor: path={path:?}, cursor={cursor:?}"))
+        }
         if let Some(i) = cursor.path.get(self.path.len()) {
-            let child_node = self.children.get(i).or_fail()?;
-            let child_content = content.children().get(i).or_fail()?;
-            child_node.can_alter(cursor, child_content).or_fail()
+            let child_node = self
+                .children
+                .get(i)
+                .ok_or_else(|| invalid(&self.path, &cursor.path))?;
+            let child_content = content
+                .children()
+                .get(i)
+                .ok_or_else(|| invalid(&self.path, &cursor.path))?;
+            child_node.can_alter(cursor, child_content)
         } else {
             Ok(content.can_alter())
         }
@@ -425,77 +428,103 @@ impl DiffTreeNode {
         self.get_node(cursor).is_ok()
     }
 
-    fn toggle(&mut self, cursor: &Cursor) -> orfail::Result<()> {
-        let node = self.get_node_mut(cursor).or_fail()?;
+    fn toggle(&mut self, cursor: &Cursor) -> Result<()> {
+        let node = self.get_node_mut(cursor)?;
         node.expanded = !node.expanded;
         Ok(())
     }
 
-    fn get_node(&self, cursor: &Cursor) -> orfail::Result<&Self> {
-        if let Some((_, child)) = self.get_maybe_child(cursor).or_fail()? {
-            child.get_node(cursor).or_fail()
+    fn get_node(&self, cursor: &Cursor) -> Result<&Self> {
+        if let Some((_, child)) = self.get_maybe_child(cursor)? {
+            child.get_node(cursor)
         } else {
             Ok(self)
         }
     }
 
-    fn get_node_mut(&mut self, cursor: &Cursor) -> orfail::Result<&mut Self> {
-        cursor.path.starts_with(&self.path).or_fail()?;
+    fn get_node_mut(&mut self, cursor: &Cursor) -> Result<&mut Self> {
+        self.check_cursor(cursor)?;
 
         if let Some(i) = cursor.path.get(self.path.len()) {
-            let child = self.children.get_mut(i).or_fail()?;
-            child.get_node_mut(cursor).or_fail()
+            let child = self.children.get_mut(i).ok_or_else(|| {
+                Error::new(format!(
+                    "invalid cursor: path={:?}, cursor={:?}",
+                    self.path, cursor.path
+                ))
+            })?;
+            child.get_node_mut(cursor)
         } else {
             Ok(self)
         }
     }
 
-    fn get_maybe_child(&self, cursor: &Cursor) -> orfail::Result<Option<(usize, &Self)>> {
-        cursor.path.starts_with(&self.path).or_fail()?;
+    fn get_maybe_child(&self, cursor: &Cursor) -> Result<Option<(usize, &Self)>> {
+        self.check_cursor(cursor)?;
 
         if let Some(i) = cursor.path.get(self.path.len()) {
-            let child = self.children.get(i).or_fail()?;
+            let child = self.children.get(i).ok_or_else(|| {
+                Error::new(format!(
+                    "invalid cursor: path={:?}, cursor={:?}",
+                    self.path, cursor.path
+                ))
+            })?;
             Ok(Some((i, child)))
         } else {
             Ok(None)
         }
     }
 
-    fn stage(&self, cursor: &Cursor, diff: &Diff) -> orfail::Result<()> {
-        let diff = self.get_diff(cursor, diff, false).or_fail()?;
-        git::stage(&diff).or_fail()?;
+    fn stage(&self, cursor: &Cursor, diff: &Diff) -> Result<()> {
+        let diff = self.get_diff(cursor, diff, false)?;
+        git::stage(&diff)?;
         Ok(())
     }
 
-    fn discard(&self, cursor: &Cursor, diff: &Diff) -> orfail::Result<()> {
-        let diff = self.get_diff(cursor, diff, true).or_fail()?;
-        git::discard(&diff).or_fail()?;
+    fn discard(&self, cursor: &Cursor, diff: &Diff) -> Result<()> {
+        let diff = self.get_diff(cursor, diff, true)?;
+        git::discard(&diff)?;
         Ok(())
     }
 
-    fn unstage(&self, cursor: &Cursor, diff: &Diff) -> orfail::Result<()> {
-        let diff = self.get_diff(cursor, diff, true).or_fail()?;
-        git::unstage(&diff).or_fail()?;
+    fn unstage(&self, cursor: &Cursor, diff: &Diff) -> Result<()> {
+        let diff = self.get_diff(cursor, diff, true)?;
+        git::unstage(&diff)?;
         Ok(())
     }
 
-    fn get_diff(&self, cursor: &Cursor, diff: &Diff, reverse: bool) -> orfail::Result<Diff> {
-        let Some((i, node)) = self.get_maybe_child(cursor).or_fail()? else {
+    fn get_diff(&self, cursor: &Cursor, diff: &Diff, reverse: bool) -> Result<Diff> {
+        let Some((i, node)) = self.get_maybe_child(cursor)? else {
             return Ok(diff.clone());
         };
-        let file = diff.files.get(i).or_fail()?;
+        let file = diff.files.get(i).ok_or_else(|| {
+            Error::new(format!(
+                "invalid cursor: file index={i}, cursor={:?}",
+                cursor.path
+            ))
+        })?;
         let path = file.path();
 
-        let Some((i, node)) = node.get_maybe_child(cursor).or_fail()? else {
+        let Some((i, node)) = node.get_maybe_child(cursor)? else {
             return Ok(file.to_diff());
         };
-        let chunk = file.chunks().get(i).or_fail()?;
+        let chunk = file.chunks().get(i).ok_or_else(|| {
+            Error::new(format!(
+                "invalid cursor: chunk index={i}, path={}",
+                path.display()
+            ))
+        })?;
 
-        let Some((i, _node)) = node.get_maybe_child(cursor).or_fail()? else {
+        let Some((i, _node)) = node.get_maybe_child(cursor)? else {
             return Ok(chunk.to_diff(path));
         };
 
-        Ok(chunk.get_line_chunk(i, reverse).or_fail()?.to_diff(path))
+        let line_chunk = chunk.get_line_chunk(i, reverse).ok_or_else(|| {
+            Error::new(format!(
+                "invalid cursor: line index={i}, path={}",
+                path.display()
+            ))
+        })?;
+        Ok(line_chunk.to_diff(path))
     }
 
     fn cursor_right(&self, cursor: &Cursor) -> Option<Cursor> {

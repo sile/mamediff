@@ -2,7 +2,6 @@ use std::path::PathBuf;
 
 use mame::action::BindingConfig;
 use mamediff::{app::App, git};
-use orfail::OrFail;
 
 fn main() -> noargs::Result<()> {
     let mut args = noargs::raw_args();
@@ -44,7 +43,13 @@ fn main() -> noargs::Result<()> {
         BindingConfig::load_from_str("<DEFAULT>", include_str!("../configs/default.jsonc"))?
     };
 
-    let app = App::new(config).or_fail()?;
-    app.run().or_fail()?;
+    // `noargs` errors are what this function may return, so the one error type
+    // mamediff defines is printed and given an exit status here rather than
+    // widened: this is the only place that leaves the library.
+    let result = App::new(config).and_then(|app| app.run());
+    if let Err(e) = result {
+        eprintln!("error: {e}");
+        std::process::exit(1);
+    }
     Ok(())
 }
