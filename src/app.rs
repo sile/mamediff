@@ -1,16 +1,20 @@
-use tuinix::{Terminal, TerminalEvent, TerminalInput};
+use std::io::{Read, Write};
+
+use tuinix::{Frame, Input, InputDecoder, TerminalDriver};
 
 use crate::{
     action::{self, Action},
     canvas::Canvas,
-    error::{Error, Result},
+    error::Result,
     widget_diff_tree::DiffTreeWidget,
     widget_legend::LegendWidget,
 };
 
 #[derive(Debug)]
 pub struct App {
-    terminal: Terminal,
+    terminal: TerminalDriver,
+    input: InputDecoder,
+    prev_frame: Option<Frame>,
     exit: bool,
     frame_row_start: usize,
     tree: DiffTreeWidget,
@@ -19,10 +23,12 @@ pub struct App {
 
 impl App {
     pub fn new(hide_legend: bool) -> Result<Self> {
-        let terminal = Terminal::new()?;
+        let terminal = TerminalDriver::new()?;
         let tree = DiffTreeWidget::new(terminal.size())?;
         Ok(Self {
             terminal,
+            input: InputDecoder::new(),
+            prev_frame: None,
             exit: false,
             frame_row_start: 0,
             tree,
@@ -34,10 +40,50 @@ impl App {
         self.render()?;
 
         while !self.exit {
-            let Some(event) = self.terminal.poll_event(&[], &[], None)? else {
+            // Waiting on both descriptors at once is what keeps `read` from
+            // blocking: the input descriptor is non-blocking, so it has to be
+            // known readable before it is read, and a resize that arrives while
+            // the loop waits there is reported on the other one.
+            let mut fds = [
+                libc::pollfd {
+                    fd: self.terminal.input_fd(),
+                    events: libc::POLLIN,
+                    revents: 0,
+                },
+                libc::pollfd {
+                    fd: self.terminal.resize_signal_fd(),
+                    events: libc::POLLIN,
+                    revents: 0,
+                },
+            ];
+            let n = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, -1) };
+            if n < 0 {
+                let e = std::io::Error::last_os_error();
+                if e.kind() == std::io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return Err(e.into());
+            }
+
+            if fds[1].revents & libc::POLLIN != 0 {
+                self.terminal.handle_resize_signal()?;
+                self.handle_resize()?;
                 continue;
-            };
-            self.handle_event(event)?;
+            }
+
+            let mut buf = [0; 1024];
+            match self.terminal.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => self.input.feed(&buf[..n]),
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => continue,
+                Err(e) => return Err(e.into()),
+            }
+            while let Some(input) = self.input.next() {
+                self.handle_input(input)?;
+                if self.exit {
+                    break;
+                }
+            }
         }
 
         Ok(())
@@ -50,24 +96,28 @@ impl App {
 
         let mut canvas = Canvas::new(self.frame_row_start, self.terminal.size());
         self.tree.render(&mut canvas);
+        self.legend.render(&mut canvas, &self.tree);
 
-        let mut frame = canvas.into_frame();
-        self.legend.render(&mut frame, &self.tree)?;
-
-        self.terminal.draw(frame)?;
+        let frame = canvas.frame();
+        let bytes = frame.render(self.prev_frame.as_ref(), None);
+        self.prev_frame = Some(frame.clone());
+        self.terminal.write_all(&bytes)?;
+        self.terminal.flush()?;
 
         Ok(())
     }
 
-    fn handle_event(&mut self, event: TerminalEvent) -> Result<()> {
-        match event {
-            TerminalEvent::Resize(size) => {
-                let cursor_row = self.tree.cursor_row();
-                let rows = size.rows;
-                self.frame_row_start = cursor_row.saturating_sub(rows / 2);
-                self.render()
-            }
-            TerminalEvent::Input(TerminalInput::Key(input)) => {
+    fn handle_resize(&mut self) -> Result<()> {
+        let cursor_row = self.tree.cursor_row();
+        let rows = self.terminal.size().rows;
+        self.frame_row_start = cursor_row.saturating_sub(rows / 2);
+        self.prev_frame = None; // The screen is rewritten from scratch at the new size.
+        self.render()
+    }
+
+    fn handle_input(&mut self, input: Input) -> Result<()> {
+        match input {
+            Input::Key(input) => {
                 let Some(index) = action::resolve(input) else {
                     return Ok(());
                 };
@@ -75,8 +125,7 @@ impl App {
                 self.handle_action(action)?;
                 self.render()
             }
-            TerminalEvent::Input(_) => Ok(()),
-            _ => Err(Error::new(format!("unexpected event: {event:?}"))),
+            _ => Ok(()),
         }
     }
 
