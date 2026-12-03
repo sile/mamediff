@@ -6,10 +6,11 @@ mamediff stops shipping a configuration file. The one behavior that is
 configuration today -- whether the legend starts hidden (which is where
 `init-legend`'s `hide` records it) -- becomes a command-line flag, and key
 bindings become code rather than data: the set mamediff ships is the set it
-has, the same way `kk` has a fixed table. The other two file entries are
-dropped rather than carried: highlighting the binding just pressed is a
-look one author turned on in their own file, and the `execute-command`
-action is a shell command run from inside the TUI, a tool for running a
+has, the same way [kk](https://github.com/sile/kk) has a fixed table. The
+other two file entries are dropped rather than carried: highlighting the
+binding just pressed is a look one author turned on in their own file, and
+the `execute-command` action is a shell command run from inside the TUI, a
+tool for running a
 whole other tool, and on a program of this size the most flexible thing in
 it for the least need.
 
@@ -70,7 +71,7 @@ The design is a fixed binding table in code, one flag, and two fewer actions.
 in legend order, of three things: the row as the user reads it -- the chords
 and the label, one line, e.g. `(t)oggle   [TAB]` -- the triggers that run it,
 and the `Action`. The rows are written out rather than generated from the
-triggers, which is `kk`'s choice
+triggers, which is [kk](https://github.com/sile/kk)'s choice
 ([`EDIT_LEGEND`](https://github.com/sile/kk/blob/main/src/binding.rs),
 `resolve_edit`): a legend row is read, not derived, and a row that is derived
 cannot say something the triggers do not, like the `(t)oggle` bracket around
@@ -86,8 +87,8 @@ compare the row's action with what the match resolves a trigger to, which an
 being the same row.
 
 The match and the table are kept in step by a test, not by construction:
-`kk` has the same hand-kept pair. The test is the one place the two can
-still drift, which is why the plan has to add it.
+[kk](https://github.com/sile/kk) has the same hand-kept pair. The test is
+the one place the two can still drift, which is why the plan has to add it.
 
 Applicability stays: a row is still filtered out of the legend by the
 cursor's position (`Stage`, `Discard`, `Unstage`, `MoveUp`, `MoveDown`,
@@ -98,8 +99,8 @@ about the configuration. `Action::is_applicable` is unchanged.
 
 The one setting that survives is `--hide-legend` (`MAMEDIFF_HIDE_LEGEND`),
 which is today `setup.action.hide` in `default.jsonc`, and is
-`--hide-legend` with `KK_HIDE_LEGEND` in `kk`; when present the legend starts
-hidden.
+`--hide-legend` with `KK_HIDE_LEGEND` in [kk](https://github.com/sile/kk); when
+present the legend starts hidden.
 
 `highlight_active_binding` is not made into a flag. It is a look one author
 turned on in their own file (`sile.jsonc` sets it, `default.jsonc` does not),
@@ -172,7 +173,8 @@ live next to a binding rather than something a user needs to choose.
 **Read `$EDITOR`-style environment variables instead of flags.** It is
 cheaper than a file and has a following, but each setting becomes two names
 that can disagree, and the flags already have an environment form where a
-setting wants one (`MAMEDIFF_HIDE_LEGEND`, matching `kk`'s `KK_HIDE_LEGEND`).
+setting wants one (`MAMEDIFF_HIDE_LEGEND`, matching
+[kk](https://github.com/sile/kk)'s `KK_HIDE_LEGEND`).
 
 **Keep the file and treat it as stable once written.** This is the status quo,
 and its cost is not in mamediff's users but in mamediff's code: the parser and

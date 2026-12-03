@@ -70,10 +70,17 @@ stays out of the repository.
 - [ ] Move the API-level tests out of `src/diff.rs` and `src/git.rs` into
       `tests/diff.rs` and `tests/git.rs`, keeping in `src/` only the tests
       that need a private item.
-- [ ] Add a `tests/e2e/mod.rs` session harness on `termnix` (a `Drop` that
-      quits the child, `CARGO_TARGET_TMPDIR` scratch dirs, polling for
-      observable state rather than sleeping) and drive the binary's startup
+- [ ] Add `[dev-dependencies] termnix = "0.5"` and a `tests/e2e/mod.rs`
+      session harness on the model of
+      [kk's `tests/e2e/mod.rs`](https://github.com/sile/kk/blob/main/tests/e2e/mod.rs):
+      a `termnix::Session` owning the PTY and the terminal emulator, a `Drop`
+      that quits the child, `CARGO_TARGET_TMPDIR` scratch dirs, and polling
+      for observable state rather than sleeping; drive the binary's startup
       and a stage/discard round trip in a temporary Git repository.
+- [ ] Move the frame-snapshot tests onto the same harness: bold and other
+      styling is checked against the screen `termnix` renders rather than
+      against mamediff's own frame type, so the tests survive the frame
+      rewrite and no widget internals are asserted on.
 - [ ] Replace `.github/workflows/ci.yml` with the
       [kk](https://github.com/sile/kk/blob/main/.github/workflows/ci.yml)
       shape: a `check` job on `--all-targets`, a `test` job running
@@ -99,7 +106,7 @@ stays out of the repository.
   `exclude = ["backlog/"]`, has no `include` list, and has no `homepage`;
   the
   [sile-rust skill](https://github.com/sile/skills/blob/main/sile-rust/SKILL.md)
-  asks for `include`, so mamediff follows the skill and not `kk` here. `kk`
+  asks for `include`, so mamediff follows the skill and not kk here. kk
   also pins much newer `tuinix` (0.8) than mamediff's 0.3.
 - The
   [skill](https://github.com/sile/skills/blob/main/sile-rust/SKILL.md)
@@ -108,7 +115,7 @@ stays out of the repository.
   with no re-export; step 4 is where that gets resolved or explicitly
   accepted.
 - The release workflow's most delicate point is ordering: the current file
-  creates the GitHub Release first and uploads binaries into it, while `kk`
+  creates the GitHub Release first and uploads binaries into it, while kk
   publishes to crates.io first. Publishing first means a failed publish
   leaves no release behind, but it also means the binary jobs need the
   `github-release` job to exist before they can upload, so the job graph has
@@ -116,6 +123,12 @@ stays out of the repository.
 - The `mamediff.gif` in the README is what makes `include` necessary: with
   `exclude` gone and `include` listed, the 450 KiB binary stays out of the
   published crate, which the current `exclude` does not arrange.
+- The `termnix` harness is what lets the frame tests keep asserting on what a
+  user sees: it owns the PTY and an I/O-free terminal emulator, so a test
+  writes keystrokes and reads back the rendered grid, as in
+  [kk's legend test](https://github.com/sile/kk/blob/main/tests/e2e_legend.rs).
+  `termnix` goes in `[dev-dependencies]` only; `tuinix` stays a normal
+  dependency and is not a test dependency.
 - If the plan turns out too big, the step to cut is the `termnix` e2e harness
   (step 8): the CI migration and the Cargo.toml cleanup stand on their own,
   and the e2e work can move to its own item without blocking either.

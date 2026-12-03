@@ -25,7 +25,8 @@ Concretely, when this plan is finished:
   trigger, label, or legend label changes meaning.
 - `execute-command` still shows the executing/stdout/stderr panes, now painted
   by mamediff; the command runs only after the "executing" frame is drawn.
-- The legend is drawn with `kk`'s approach: rows are whole strings (border
+- The legend is drawn with
+  [kk](https://github.com/sile/kk)'s approach: rows are whole strings (border
   stroke, chord, label) in legend order with the bottom border last, the
   frame's top-right corner holds the box, nothing is painted when the box
   does not fit whole, and the box is painted into a frame of its own before
@@ -79,12 +80,13 @@ lands first or in parallel: the new code in this plan returns the local
       frame and the stdout/stderr panes, keeping the current flow in
       `src/app.rs::execute_command` (draw first, run second, reload on
       success, paint both outputs).
-- [ ] Rewrite the legend on `kk`'s approach: `LegendWidget` produces the row
-      strings (mamediff's live, applicability-filtered list) plus the bottom
-      border, a `legend_size`/`full_legend_size` pair decides from the frame
-      size whether the box fits whole, and `render_legend` paints it into a
-      frame of its own and pastes it into the top-right corner. The border is
-      plain characters, not box-drawing glyphs.
+- [ ] Rewrite the legend on
+      [kk](https://github.com/sile/kk)'s approach: `LegendWidget` produces the
+      row strings (mamediff's live, applicability-filtered list) plus the
+      bottom border, a `legend_size`/`full_legend_size` pair decides from the
+      frame size whether the box fits whole, and `render_legend` paints it
+      into a frame of its own and pastes it into the top-right corner. The
+      border is plain characters, not box-drawing glyphs.
 - [ ] Drop `mame` from `Cargo.toml`, run `cargo build --all-targets` and
       `cargo test` to find leftovers, and add the frame tests that pin the
       legend's corner placement and its nothing-when-it-does-not-fit rule.
@@ -106,7 +108,8 @@ lands first or in parallel: the new code in this plan returns the local
   pure data and parsing. That split is why the config can be moved first
   (it is testable on its own) and the drawing last (it needs the frame API
   settled).
-- `kk` is the model for the legend, not a source to copy: kk's rows are
+- [kk](https://github.com/sile/kk) is the model for the legend, not a source
+  to copy: kk's rows are
   hard-coded constants with no applicability filter and no per-binding
   highlight, so mamediff keeps its own row generation and takes kk's layout
   rules -- corner placement, whole-box-or-nothing, paint into a frame of its
@@ -118,7 +121,8 @@ lands first or in parallel: the new code in this plan returns the local
   `src/widget_legend.rs` are the first thing the compiler will complain
   about, and `src/app.rs`'s `poll_event(&[], &[], None)` is the call to
   check against 0.8's input API before anything else is designed.
-- The step most likely to get stuck is the preview pane: kk has no such
+- The step most likely to get stuck is the preview pane:
+  [kk](https://github.com/sile/kk) has no such
   pane, so there is no model to follow, and the "draw the executing frame
   before running the command" ordering in `src/app.rs` is behaviour that
   must survive the rewrite.
