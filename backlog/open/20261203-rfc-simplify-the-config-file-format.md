@@ -61,23 +61,37 @@ fewer action.
 
 ### Bindings in code
 
-`Action` keeps its variants; the bindings move into the source as a constant
-table, in legend order, of `(label, triggers, action)`, shaped like `kk`'s
-[`EDIT_LEGEND`](https://github.com/sile/kk/blob/main/src/binding.rs) and
-`resolve_edit`: one `match` over the `tuinix::KeyInput` that returns the
-`Action`, and one list of legend rows. Each row is the whole row as the user
-reads it -- the chord and the label -- so the legend is drawn from the same
-table that dispatches, and the two cannot drift.
+`Action` keeps its variants; the bindings move into the source as one table,
+in legend order, of three things: the row as the user reads it -- the chords
+and the label, one line, e.g. `(t)oggle   [TAB]` -- the triggers that run it,
+and the `Action`. The rows are written out rather than generated from the
+triggers, which is `kk`'s choice
+([`EDIT_LEGEND`](https://github.com/sile/kk/blob/main/src/binding.rs),
+`resolve_edit`): a legend row is read, not derived, and a row that is derived
+cannot say something the triggers do not, like the `(t)oggle` bracket around
+the letter or the columns that line the labels up.
 
-Applicability stays: a binding can still be filtered out of the legend by the
+There are two lists and one order. `resolve` is a `match` over
+`tuinix::KeyInput` that returns the index of the row in the table, and every
+input runs the `Action` of that row; the legend iterates the same table and
+skips the rows whose action does not apply. An index is what dispatching
+returns rather than an `Action`, so the row the legend highlights and the row
+that ran are the same number under `--highlight-active-binding`, which had
+the `Binding` list's position until the list went.
+
+The match and the table are kept in step by a test, not by construction:
+`kk` has the same hand-kept pair. The test is the one place the two can
+still drift, which is why the plan has to add it.
+
+Applicability stays: a row is still filtered out of the legend by the
 cursor's position (`Stage`, `Discard`, `Unstage`, `MoveUp`, `MoveDown`,
 `Recenter`, `ToggleExpand`), because that rule is about the diff rather than
 about the configuration. `Action::is_applicable` is unchanged.
 
 ### Flags
 
-Every setting that was a file entry becomes a `noargs` flag, with the same
-name it had in the file:
+Every setting that was a file entry becomes a `noargs` flag, named the way
+`kk` names it where `kk` has one:
 
 - `--hide-legend` (`MAMEDIFF_HIDE_LEGEND`), which is today
   `setup.action.hide` in `default.jsonc`, and is `--hide-legend` with
@@ -93,24 +107,32 @@ syntax.
 `init-legend`'s `labels` (`s(H)ow` / `(H)ide`) are dropped rather than made a
 flag. They are the text a key already says; the fixed table names it once.
 
+A wheel scroll, which
+[20261203-rfc-add-mouse-support-starting-with-wheel-scroll](20261203-rfc-add-mouse-support-starting-with-wheel-scroll.md)
+adds, is a `match` arm beside the key table and its step is a constant, so
+it has no flag either: a wheel is not a binding, and three rows a notch is
+what `less` and `delta` do.
+
 ### What goes
 
 `-c`/`--config` and `MAMEDIFF_CONFIG_FILE`, `configs/*.jsonc`, the
 `nojson`-based parsing in `src/action.rs`, and, once the move off `mame`
 lands, `BindingConfig`, `Binding`, and `BindingContextName`. `src/app.rs`
-holds the binding table directly and `handle_event` reads it instead of
-`self.config.get_bindings(&self.context)`, so the `context` field and the
-`next_context` switch go with the file that made them worth having.
+holds the binding table directly and `handle_event` matches the input
+against it instead of `self.config.get_bindings(&self.context)`, so the
+`context` field and the `next_context` switch go with the file that made
+them worth having. `Action::InitLegend` goes too: the flags set the two
+fields on `LegendWidget` at startup, and `main.rs` loads no file on the way.
 
 `Action::ExecuteCommand` goes with them: `src/app.rs::execute_command`, the
 `preview` field it paints through, and the `mame::command::ExternalCommand`
 type the move plan would otherwise have to reimplement. `sile.jsonc`'s
 `(C)ommit` and `(P)ush` are typed into a shell beside mamediff instead.
 
-What is left of the setup action is `hide` and `highlight_active_binding`,
-which are the two flags above. If nothing else is left, `init-legend` and
-`Action::InitLegend` can go too and the flags set the two fields on
-`LegendWidget` at startup; whether that is worth a step is the plan's call.
+The two flags are all that is left of the setup action, so `init-legend` is
+not kept as a smaller version of it. What it had beyond the two flags was
+the labels, which the table now spells, and a context, which is the field
+that goes with the file.
 
 ## Alternatives
 
@@ -162,7 +184,8 @@ same reason as the first alternative.
   `sile.jsonc`'s `(↑)` (the chord in the legend's own column). The expected
   answer is `default.jsonc`'s, since it is the file a first-time user meets.
   The triggers of the two files also differ (`s`, `t`, `C-c`), and the same
-  choice has to be made for them.
+  choice has to be made for them. Either way the table is one list, so a
+  label is a whole row and the chord appears once, not twice.
 - **Which action types survive the removal?** `execute-command` is the only
   one that reaches outside mamediff, so dropping it is a decision about
   mamediff's scope. Every other variant (`quit`, `recenter`, the moves,

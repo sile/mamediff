@@ -59,7 +59,7 @@ stays out of the repository.
       where public, `LegendWidget`, and the `git`/`canvas` functions).
 - [ ] Rewrite imports per the skill: in `src/app.rs`, `src/widget_legend.rs`,
       `src/action.rs`, and `src/canvas.rs`, replace `use mame::…`,
-      `use tuinix::…`, `use nojson::…`, `use orfail::…` with fully qualified
+      `use tuinix::…`, `use nojson::…` with fully qualified
       paths or trait-only `use`; in `src/main.rs`, replace
       `use mamediff::{app::App, git}` so the binary names the library in the
       same style it would name any dependency.

@@ -20,8 +20,8 @@ still reach the bindings as before.
 This RFC does not decide anything about clicks. That is left to a later item
 and is named in `Alternatives` only as what this one leaves out.
 
-It also does not decide how mamediff gets onto tuinix 0.8, which it assumes;
-the move is
+It also does not decide how mamediff gets onto the newer `tuinix`, which it
+assumes; the move is
 [20261203-plan-move-to-tuinix-08-and-drop-mame](20261203-plan-move-to-tuinix-08-and-drop-mame.md),
 and this RFC's first step is that item's last one.
 
@@ -51,25 +51,21 @@ The design is a mode switch and one new action, in that order.
 
 [20261203-plan-move-to-tuinix-08-and-drop-mame](20261203-plan-move-to-tuinix-08-and-drop-mame.md)
 has to land first: until the move, `App` is built on `tuinix::Terminal`,
-which has no method that enables the mode, and 0.8 is the version the move
-targets. This RFC is written against 0.8 and does not repeat the move.
-On 0.8, `App` enables mouse reporting when it is constructed and the terminal
-is left reporting it for the life of the process. On tuinix 0.8 -- the version
-this RFC assumes, since the move off mame and tuinix 0.3 is the item that
-this one is built on -- `TerminalDriver::enable_mouse_reporting()` writes the
-mode the decoder expects (`1000`, `1002`, `1006`), and the driver turns it
-back off on drop. On 0.3 the same call exists and sets the same modes, so
-the step is the same call in the same place; what changes is which type owns
-it, not what is written to the terminal.
+which has no method that enables the mode, and the move is what puts the
+driver under mamediff's own loop. This RFC is written against the `tuinix`
+release the move targets and does not repeat the move.
+Once the move has landed, `App` enables mouse reporting when it is
+constructed and the terminal is left reporting it for the life of the
+process: `TerminalDriver::enable_mouse_reporting()` writes the mode the
+decoder expects (`1000`, `1002`, `1006`), and the driver turns it back off
+on drop.
 
-Enabling it unconditionally is a change to every user, so it is a one-line
-step in the config file that runs before the first frame: an `init-mouse`
-action, or the `enable_mouse_reporting()` call made from the existing
-`--cursor` argument, so that a user who needs their terminal's own mouse
-handling back (a `Cmd+click` to open a URL, tmux's copy mode) can turn the
-mode off from the command line, without a new config format. The RFC leaves
-the choice of the two to the plan; what it fixes is that the mode is on by
-default and that turning it off is a command-line flag, not a hidden setting.
+It is on always, with nothing to turn it off. A flag for a user who needs
+their terminal's own mouse handling back (a `Cmd+click` to open a URL, tmux's
+copy mode) was considered and dropped: the wheel is the only thing mamediff
+reads, so a click is left to the terminal whether the mode is on or not, and
+an off switch is a switch most users never find and the rest never need.
+The mode is what mamediff is, not a setting.
 
 ### The scroll action
 
@@ -94,23 +90,25 @@ expanded nodes is touched: a scroll is not a reload.
 tuinix decodes a wheel notch as a `MouseInput` whose button is one of the
 wheel cases, checked before the button cases, so the mapping is one `match`
 arm in `App::handle_event`: a wheel up is `ScrollUp`, a wheel down is
-`ScrollDown`, with the step from the config's `setup` (default: three rows,
-the pager default). Every other `MouseInput` -- press, release, drag, and
-motion -- falls through to a branch that returns `Ok(())` without rendering
-and without an error, so the added mode costs nothing on a click and
-`<ESCAPE>` still means quit.
+`ScrollDown`, with a step of three rows, the pager default. The step is not
+a setting, because there is no config file to hold it. Every other
+`MouseInput` -- press, release, drag, and motion -- falls through to a branch
+that returns `Ok(())` without rendering and without an error, so the added
+mode costs nothing on a click and `<ESCAPE>` still means quit.
 
-This is deliberately a match arm and not a binding: putting the wheel in
-`configs/default.jsonc` would mean teaching the binding format a second kind
-of trigger, which is a much larger change than this one, and a user cannot
-want an unbindable wheel more than they want a wheel.
+This is deliberately a match arm and not a binding: a wheel is not a key,
+and the binding table is a table of keys, so a wheel row would teach it a
+second kind of trigger for no user's benefit.
 
 ### The legend
 
-Add one legend entry, without a chord, showing that the wheel scrolls. Under
-this RFC's predecessor, the legend is a list of rows supplied by the widget,
-not one fixed string, so this is one more row in the list mamediff builds,
-and it disappears together with the other rows when the legend is hidden.
+Add one legend entry, without a chord, showing that the wheel scrolls. The
+legend is the binding table read as rows,
+[20261203-rfc-simplify-the-config-file-format](20261203-rfc-simplify-the-config-file-format.md)
+having made it one table rather than a widget fed from a file. The scroll is
+a `match` arm and not a row of that table, so this is one more row mamediff
+lists beside the table, not a row inside it. It is drawn where the binding
+rows are, and disappears together with them when the legend is hidden.
 Its being a separate row and not part of an existing one is what keeps the
 "show only what applies" rule: the scroll rows apply only when the tree is
 longer than the screen.
@@ -145,16 +143,17 @@ being mapped.
 
 ## Open questions
 
-- **Does the mode break the terminal's own mouse handling badly enough to be
-  off by default?** Enabling `1000`/`1002` takes the wheel away from the
+- **Does the mode break the terminal's own mouse handling badly enough to
+  want an off switch?** Enabling `1000`/`1002` takes the wheel away from the
   terminal's scrollback and from tmux's copy mode. The expected answer is
-  that it is on by default, with the flag to turn it off, because the
-  alternative -- a feature most users never find -- is worse; a user survey
-  would settle it, not an experiment.
+  that it does not: the wheel is what mamediff is asking for, and a user who
+  wants the terminal's scrollback back quits. A survey would settle it, not
+  an experiment.
 - **How many rows is one notch?** Three is the pager default and the number
-  the plan should start with; whether it should be configurable, and through
-  which of the two config paths named under `How the levers combine` in the
-  git-diff RFC, is undecided.
+  the plan should start with. It stays a constant: there is no config file
+  after
+  [20261203-rfc-simplify-the-config-file-format](20261203-rfc-simplify-the-config-file-format.md),
+  and the step is not worth a flag of its own.
 - **What scrolls when the legend is shown?** The legend and the preview
   occupy the right and the bottom of the frame; a wheel anywhere in the
   window scrolls the tree, including when the pointer is over the legend.
