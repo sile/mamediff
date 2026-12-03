@@ -1,6 +1,23 @@
-use std::process::Command;
+use std::{path::PathBuf, process::Command};
 
 use mamediff::error::Error;
+
+/// A fresh directory made by `mktemp -d`.
+///
+/// mamediff is Unix-only, so shelling out to `mktemp` is enough to get a
+/// directory nobody else uses.
+fn scratch_dir() -> PathBuf {
+    let output = Command::new("mktemp")
+        .arg("-d")
+        .output()
+        .expect("`mktemp` is needed to run this test");
+    assert!(output.status.success(), "`mktemp -d` failed");
+    PathBuf::from(
+        String::from_utf8(output.stdout)
+            .expect("a UTF-8 path")
+            .trim(),
+    )
+}
 
 #[test]
 fn failed_command_names_the_command_and_its_stderr() {
@@ -41,13 +58,14 @@ fn input_is_named_as_a_cat_pipe_and_dumped_on_request() {
     // `dump_input` writes the rejected input into the directory it is given,
     // so that the failure can be reproduced by hand. The input outlives the
     // message: it is only written when asked for, not on every failure.
-    let dir = tempfile::tempdir().expect("failed to create a temporary directory");
-    Error::dump_input(dir.path(), "patch");
+    let dir = scratch_dir();
+    Error::dump_input(&dir, "patch");
     assert_eq!(
-        std::fs::read_to_string(dir.path().join(".mamediff.error.input"))
+        std::fs::read_to_string(dir.join(".mamediff.error.input"))
             .expect("the input should have been dumped"),
         "patch"
     );
+    std::fs::remove_dir_all(&dir).expect("remove the scratch directory");
 }
 
 #[test]

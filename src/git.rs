@@ -233,9 +233,26 @@ fn parse_maybe_escaped_path(s: &str) -> Result<PathBuf> {
 mod tests {
     use super::*;
 
+    /// A fresh directory made by `mktemp -d`.
+    ///
+    /// mamediff is Unix-only, so shelling out to `mktemp` is enough to get a
+    /// directory nobody else uses, and it is removed by the caller.
+    fn scratch_dir() -> PathBuf {
+        let output = std::process::Command::new("mktemp")
+            .arg("-d")
+            .output()
+            .expect("`mktemp` is needed to run this test");
+        assert!(output.status.success(), "`mktemp -d` failed");
+        PathBuf::from(
+            String::from_utf8(output.stdout)
+                .expect("a UTF-8 path")
+                .trim(),
+        )
+    }
+
     #[test]
     fn git_new() -> Result<()> {
-        let dir = tempfile::tempdir()?;
+        let dir = scratch_dir();
         std::env::set_current_dir(&dir)?;
 
         // `dir` is not a Git directory yet.
@@ -247,6 +264,7 @@ mod tests {
         // Now, `dir` is a Git directory.
         assert!(is_available());
 
+        std::fs::remove_dir_all(&dir)?;
         Ok(())
     }
 
