@@ -98,3 +98,23 @@ Concretely, when this plan is finished:
 - If the plan turns out too big, the step to cut is the `tests/` addition
   (last part of step 7): the conversion and the `Cargo.toml` drop stand on
   their own, and the message tests can move to their own item.
+
+## Outcome
+
+Done in `3435e7d` (with the branch's commits `a2160e2`, `6b34a11`,
+`d25f620`, `ee3f159`, and `5334e10`). `orfail` is gone from `Cargo.toml` and
+`Cargo.lock`, `src/error.rs` holds the `Error` and the `Result` alias, and
+`tests/error_display.rs` pins the command-failure and plain-message text.
+
+The shape changed along the way. `Error` is a struct around a string rather
+than an enum: no caller matches on it, since every error ends at `main`, and
+the variants only grew the code that built them. The constructors take
+`&str` and `&io::Error`, and `new` takes anything that displays. The one
+place that had to change the user-visible text is `Error::dump_input`, which
+is now a free-standing function taking the input, called before the error is
+built rather than from it.
+- `Option::or_fail()` on a value already matched as present -- the header-line
+  parsers -- is not a failure at all, and became `expect` or the `take_line`
+  helper, which reports a truncated diff once instead of per parser.
+- The CI linter job now runs on stable only; `d25f620` also removed a
+  needless borrow of a closure that the beta clippy flagged.

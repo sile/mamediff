@@ -38,7 +38,7 @@ Concretely, when this plan is finished:
 - `cargo test` passes against `tuinix` 0.8, including the frame-snapshot tests
   that today assert on the rendered frame.
 
-This plan assumes [20261203-plan-replace-orfail-with-a-local-error](20261203-plan-replace-orfail-with-a-local-error.md)
+This plan assumes [20261203-plan-replace-orfail-with-a-local-error](../closed/20261203-plan-replace-orfail-with-a-local-error.md)
 lands first or in parallel: the new code in this plan returns the local
 `Result` and raises errors with `?` and `From`, not with `orfail`'s helpers.
 
