@@ -11,7 +11,6 @@ use crate::{
 #[derive(Debug)]
 pub struct App {
     terminal: Terminal,
-    current_binding_index: Option<usize>,
     exit: bool,
     frame_row_start: usize,
     tree: DiffTreeWidget,
@@ -24,7 +23,6 @@ impl App {
         let tree = DiffTreeWidget::new(terminal.size())?;
         Ok(Self {
             terminal,
-            current_binding_index: None,
             exit: false,
             frame_row_start: 0,
             tree,
@@ -74,9 +72,7 @@ impl App {
                     return Ok(());
                 };
                 let action = action::BINDINGS[index].action.clone();
-                self.current_binding_index = Some(index);
                 self.handle_action(action)?;
-                self.current_binding_index = None;
                 self.render()
             }
             TerminalEvent::Input(_) => Ok(()),
