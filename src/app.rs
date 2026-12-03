@@ -1,8 +1,7 @@
-use mame::action::{BindingConfig, BindingContextName};
-use tuinix::{Terminal, TerminalEvent};
+use tuinix::{Terminal, TerminalEvent, TerminalInput};
 
 use crate::{
-    action::Action,
+    action::{self, Action},
     canvas::Canvas,
     error::{Error, Result},
     widget_diff_tree::DiffTreeWidget,
@@ -12,8 +11,6 @@ use crate::{
 #[derive(Debug)]
 pub struct App {
     terminal: Terminal,
-    config: BindingConfig<Action>,
-    context: BindingContextName,
     current_binding_index: Option<usize>,
     exit: bool,
     frame_row_start: usize,
@@ -22,25 +19,20 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(config: BindingConfig<Action>) -> Result<Self> {
+    pub fn new(hide_legend: bool) -> Result<Self> {
         let terminal = Terminal::new()?;
         let tree = DiffTreeWidget::new(terminal.size())?;
         Ok(Self {
             terminal,
-            context: config.initial_context().clone(),
-            config,
             current_binding_index: None,
             exit: false,
             frame_row_start: 0,
             tree,
-            legend: LegendWidget::default(),
+            legend: LegendWidget { hide: hide_legend },
         })
     }
 
     pub fn run(mut self) -> Result<()> {
-        if let Some(action) = self.config.setup_action().cloned() {
-            self.handle_action(action)?;
-        }
         self.render()?;
 
         while !self.exit {
@@ -62,10 +54,7 @@ impl App {
         self.tree.render(&mut canvas);
 
         let mut frame = canvas.into_frame();
-        if let Some(bindings) = self.config.get_bindings(&self.context) {
-            self.legend
-                .render(&mut frame, bindings, self.current_binding_index, &self.tree)?;
-        }
+        self.legend.render(&mut frame, &self.tree)?;
 
         self.terminal.draw(frame)?;
 
@@ -80,33 +69,17 @@ impl App {
                 self.frame_row_start = cursor_row.saturating_sub(rows / 2);
                 self.render()
             }
-            TerminalEvent::Input(input) => {
-                let bindings = self
-                    .config
-                    .get_bindings(&self.context)
-                    .ok_or_else(|| Error::new("no bindings for the current context"))?;
-                if let Some((index, binding)) =
-                    bindings.iter().enumerate().find(|(_, b)| b.matches(input))
-                {
-                    let next_context = binding.context.clone();
-                    let action = binding.action.clone();
-
-                    if let Some(action) = action {
-                        self.current_binding_index = Some(index);
-                        if self.legend.highlight_active_binding {
-                            self.render()?;
-                        }
-                        self.handle_action(action)?;
-                        self.current_binding_index = None;
-                    }
-
-                    if let Some(context) = next_context {
-                        self.context = context;
-                    }
-                    self.render()?;
-                }
-                Ok(())
+            TerminalEvent::Input(TerminalInput::Key(input)) => {
+                let Some(index) = action::resolve(input) else {
+                    return Ok(());
+                };
+                let action = action::BINDINGS[index].action.clone();
+                self.current_binding_index = Some(index);
+                self.handle_action(action)?;
+                self.current_binding_index = None;
+                self.render()
             }
+            TerminalEvent::Input(_) => Ok(()),
             _ => Err(Error::new(format!("unexpected event: {event:?}"))),
         }
     }
@@ -159,17 +132,6 @@ impl App {
             }
             Action::ToggleLegend => {
                 self.legend.toggle_hide();
-            }
-            Action::InitLegend {
-                hide,
-                label_show,
-                label_hide,
-                highlight_active_binding,
-            } => {
-                self.legend.label_show = label_show;
-                self.legend.label_hide = label_hide;
-                self.legend.hide = hide;
-                self.legend.highlight_active_binding = highlight_active_binding;
             }
         }
         Ok(())

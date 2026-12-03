@@ -15,12 +15,6 @@ pub enum Action {
     Discard,
     Unstage,
     ToggleLegend,
-    InitLegend {
-        hide: bool,
-        label_show: String,
-        label_hide: String,
-        highlight_active_binding: bool,
-    },
 }
 
 impl Action {
@@ -37,12 +31,9 @@ impl Action {
             Self::Discard => tree.can_stage_or_discard(),
             Self::Unstage => tree.can_unstage(),
             Self::ToggleLegend => true,
-            Self::InitLegend { .. } => true,
         }
     }
 }
-
-impl mame::action::Action for Action {}
 
 /// One row of the legend and of the binding table.
 ///
@@ -140,46 +131,4 @@ pub fn resolve(input: KeyInput) -> Option<usize> {
     BINDINGS
         .iter()
         .position(|binding| binding.triggers.contains(&input))
-}
-
-impl<'text, 'raw> TryFrom<nojson::RawJsonValue<'text, 'raw>> for Action {
-    type Error = nojson::JsonParseError;
-
-    fn try_from(value: nojson::RawJsonValue<'text, 'raw>) -> Result<Self, Self::Error> {
-        let ty = value.to_member("type")?.required()?;
-
-        match ty.to_unquoted_string_str()?.as_ref() {
-            "quit" => Ok(Self::Quit),
-            "recenter" => Ok(Self::Recenter),
-            "move-up" => Ok(Self::MoveUp),
-            "move-down" => Ok(Self::MoveDown),
-            "move-left" => Ok(Self::MoveLeft),
-            "move-right" => Ok(Self::MoveRight),
-            "toggle-expand" => Ok(Self::ToggleExpand),
-            "stage" => Ok(Self::Stage),
-            "discard" => Ok(Self::Discard),
-            "unstage" => Ok(Self::Unstage),
-            "toggle-legend" => Ok(Self::ToggleLegend),
-            "init-legend" => {
-                let hide = value
-                    .to_member("hide")?
-                    .map(bool::try_from)?
-                    .unwrap_or_default();
-                let highlight_active_binding = value
-                    .to_member("highlight_active_binding")?
-                    .map(bool::try_from)?
-                    .unwrap_or_default();
-                let labels = value.to_member("labels")?.required()?;
-                let label_show = labels.to_member("show")?.required()?.try_into()?;
-                let label_hide = labels.to_member("hide")?.required()?.try_into()?;
-                Ok(Self::InitLegend {
-                    hide,
-                    label_show,
-                    label_hide,
-                    highlight_active_binding,
-                })
-            }
-            type_name => Err(ty.invalid(format!("unknown action type: {type_name:?}"))),
-        }
-    }
 }
