@@ -13,7 +13,6 @@ categories = ["command-line-utilities"]
 [dependencies]
 mame = "0.3.0"
 noargs = "0.4.1"
-nojson = "0.3.6"
 tuinix = "0.3.2"
 
 [dev-dependencies]

@@ -71,7 +71,6 @@ version = "0.5.1"
 dependencies = [
  "mame",
  "noargs",
- "nojson",
  "tempfile",
  "tuinix",
 ]
