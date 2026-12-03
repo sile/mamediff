@@ -33,41 +33,41 @@ Concretely, when this plan is finished:
 
 ## Steps
 
-- [ ] Read `orfail`'s surface as mamediff actually uses it -- `orfail::Result`,
+- [x] Read `orfail`'s surface as mamediff actually uses it -- `orfail::Result`,
       `orfail::Failure`, `or_fail()` on `Option` and `Result`, `or_fail_with(f)`
       on both, and `Failure` as the iterator item type in `src/diff.rs` and
       `src/git.rs` -- and list every call site with the values it needs to
       build its message in `## Notes`, before touching any code. That list is
       what says which sites are a bare `?`, which are a `map_err`, and which
       need `ok_or_else`.
-- [ ] Add `src/error.rs` with `pub type Result<T> = std::result::Result<T, Error>;`
+- [x] Add `src/error.rs` with `pub type Result<T> = std::result::Result<T, Error>;`
       and an `Error` that owns a message plus, for a failed child process, the
       command line and stderr; implement `std::fmt::Display` and
       `std::error::Error`, and the `From` impls the `?` sites need
       (`std::io::Error`, `std::num::ParseIntError`, `std::str::Utf8Error`,
       `std::string::FromUtf8Error`).
-- [ ] Give `Error` the constructors its message shapes need -- at least one
+- [x] Give `Error` the constructors its message shapes need -- at least one
       taking a context string and one taking the argv and stderr of a failed
       command -- so a call site passes the values it already has and nothing
       else. These are ordinary constructors, not a trait.
-- [ ] Convert `src/diff.rs` (the largest user: parse errors in
+- [x] Convert `src/diff.rs` (the largest user: parse errors in
       `Diff`/`FileDiff`/`ChunkDiff` and the `Iterator::Item = Result<_, _>`
       impls), writing each former `or_fail()` as `?`, `map_err`, or, where the
       message names the offending line, `ok_or_else`/`map_err` with that line
       captured. Check that `cargo test` on the diff parser still passes with
       the messages unchanged.
-- [ ] Convert `src/git.rs`, including the join of the scoped threads, whose
+- [x] Convert `src/git.rs`, including the join of the scoped threads, whose
       handles currently collapse to an `orfail::Result` vector; make the
       message of a failed `git apply --cached` still name the command and its
       stderr.
-- [ ] Convert `src/app.rs`, `src/canvas.rs`, and `src/widget_diff_tree.rs`, and
+- [x] Convert `src/app.rs`, `src/canvas.rs`, and `src/widget_diff_tree.rs`, and
       change `src/main.rs`'s `App::new`/`App::run` calls so a `mamediff::Error`
       is turned into the `noargs` error path (or printed and `exit(1)`) at the
       one place that leaves the library.
-- [ ] Drop `orfail` from `Cargo.toml`, run `cargo build --all-targets` to find
+- [x] Drop `orfail` from `Cargo.toml`, run `cargo build --all-targets` to find
       leftovers, and add the `tests/` cases for the `Error` display strings
       and, where practical, `tests/git.rs` for the failing-command message.
-- [ ] Grep `src/` for a trait, macro, or function that only exists to shorten
+- [x] Grep `src/` for a trait, macro, or function that only exists to shorten
       these conversions and remove it: the plan is finished only once every
       `?` site that needs a custom message is written out at that site.
 
