@@ -33,7 +33,8 @@ fn input_is_named_as_a_cat_pipe_and_dumped_on_request() {
 
     let message = error.to_string();
     assert!(
-        message.starts_with("Failed to execute `$ cat .mamediff.error.input | git apply --cached`:"),
+        message
+            .starts_with("Failed to execute `$ cat .mamediff.error.input | git apply --cached`:"),
         "unexpected message: {message:?}"
     );
 
