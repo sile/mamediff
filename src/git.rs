@@ -148,7 +148,7 @@ fn call(args: &[&str], check_status: bool) -> Result<String> {
     let output = Command::new("git")
         .args(args)
         .output()
-        .map_err(|e| Error::spawn("git", args, e))?;
+        .map_err(|e| Error::spawn("git", args, &e))?;
 
     if !(check_status || output.stderr.is_empty()) {
         return Err(Error::execute("git", args, None, &output));
@@ -167,7 +167,7 @@ fn call_with_input(args: &[&str], input: &str) -> Result<String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| Error::spawn("git", args, e))?;
+        .map_err(|e| Error::spawn("git", args, &e))?;
 
     let Some(mut stdin) = child.stdin.take() else {
         return Err(Error::new("failed to open the stdin of `git apply`"));
@@ -177,12 +177,11 @@ fn call_with_input(args: &[&str], input: &str) -> Result<String> {
 
     let output = child
         .wait_with_output()
-        .map_err(|e| Error::spawn("git", args, e))?;
+        .map_err(|e| Error::spawn("git", args, &e))?;
 
     if !output.status.success() {
-        let error = Error::execute("git", args, Some(input), &output);
-        error.dump_input(Path::new("."));
-        return Err(error);
+        Error::dump_input(Path::new("."), input);
+        return Err(Error::execute("git", args, Some(input), &output));
     }
 
     Ok(String::from_utf8(output.stdout)?)

@@ -1,137 +1,70 @@
 pub type Result<T> = std::result::Result<T, Error>;
 
+/// What went wrong, in the words the user reads.
+///
+/// Nothing here is handled: every `Result` in the crate ends at `main`, which
+/// prints the message and exits. So the error keeps only the text, and the
+/// variants that would let a caller tell one failure from another are not
+/// here.
 #[derive(Debug)]
-pub enum Error {
-    Message(String),
-    FailedToExecute {
-        program: String,
-        args: Vec<String>,
-        input: Option<String>,
-        cause: Option<std::io::Error>,
-        stderr: Option<String>,
-    },
-    Io(std::io::Error),
-    InvalidNumber(String),
-    InvalidUtf8,
-}
+pub struct Error(String);
 
 impl Error {
-    pub fn new(message: impl Into<String>) -> Self {
-        Self::Message(message.into())
+    pub fn new<T: std::fmt::Display>(message: T) -> Self {
+        Self(message.to_string())
     }
 
-    /// The failed command names what it is when shown: a command that could not
-    /// be started, or one that ran and exited with a failure status.
+    /// The error of a `git` command that ran and exited with a failure status,
+    /// or that wrote to stderr while the caller asked to be told about that.
+    ///
+    /// A command that was given input names the file that input is written
+    /// to, so that the failure can be reproduced by hand.
     pub fn execute(
-        program: impl Into<String>,
-        args: &[impl AsRef<str>],
+        program: &str,
+        args: &[&str],
         input: Option<&str>,
         output: &std::process::Output,
     ) -> Self {
-        Self::FailedToExecute {
-            program: program.into(),
-            args: args.iter().map(|a| a.as_ref().to_owned()).collect(),
-            input: input.map(str::to_owned),
-            cause: None,
-            stderr: Some(String::from_utf8_lossy(&output.stderr).into_owned()),
+        let args = args.join(" ");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if input.is_some() {
+            Self::new(format!(
+                "Failed to execute `$ cat {INPUT_FILE} | {program} {args}`:\n{stderr}\n"
+            ))
+        } else {
+            Self::new(format!(
+                "Failed to execute `$ {program} {args}`:\n{stderr}\n"
+            ))
         }
     }
 
-    pub fn spawn(
-        program: impl Into<String>,
-        args: &[impl AsRef<str>],
-        cause: std::io::Error,
-    ) -> Self {
-        Self::FailedToExecute {
-            program: program.into(),
-            args: args.iter().map(|a| a.as_ref().to_owned()).collect(),
-            input: None,
-            cause: Some(cause),
-            stderr: None,
-        }
-    }
-
-    pub fn unexpected_event(event: &impl std::fmt::Debug) -> Self {
-        Self::new(format!("unexpected event: {event:?}"))
+    /// The error of a `git` command that could not be started at all.
+    pub fn spawn(program: &str, args: &[&str], cause: &std::io::Error) -> Self {
+        Self::new(format!(
+            "Failed to execute `$ {program} {}`: {cause}",
+            args.join(" ")
+        ))
     }
 
     /// Writes the input that a failed `git` command rejected next to the
-    /// repository root, so that the patch can be reproduced by hand. The input
-    /// is kept in the error for this one purpose.
-    pub fn dump_input(&self, dir: &std::path::Path) {
-        if let Self::FailedToExecute {
-            input: Some(input), ..
-        } = self
-        {
-            let _ = std::fs::write(dir.join(".mamediff.error.input"), input);
-        }
+    /// repository root, so that the patch can be reproduced by hand. The name
+    /// is the one `execute` shows in the message.
+    pub fn dump_input(dir: &std::path::Path, input: &str) {
+        let _ = std::fs::write(dir.join(INPUT_FILE), input);
     }
 }
 
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Message(message) => write!(f, "{message}"),
-            Self::FailedToExecute {
-                program,
-                args,
-                input: None,
-                cause: Some(cause),
-                ..
-            } => write!(
-                f,
-                "Failed to execute `$ {} {}`: {cause}",
-                program,
-                args.join(" ")
-            ),
-            Self::FailedToExecute {
-                program,
-                args,
-                input: None,
-                stderr: Some(stderr),
-                ..
-            } => write!(
-                f,
-                "Failed to execute `$ {} {}`:\n{stderr}\n",
-                program,
-                args.join(" ")
-            ),
-            Self::FailedToExecute {
-                program,
-                args,
-                input: Some(_),
-                stderr,
-                ..
-            } => write!(
-                f,
-                "Failed to execute `$ cat .mamediff.error.input | {} {}`:\n{}\n",
-                program,
-                args.join(" "),
-                stderr.as_deref().unwrap_or_default()
-            ),
-            Self::FailedToExecute { program, args, .. } => {
-                write!(f, "Failed to execute `$ {} {}`", program, args.join(" "))
-            }
-            Self::Io(e) => write!(f, "I/O error: {e}"),
-            Self::InvalidNumber(number) => write!(f, "invalid number {number:?}"),
-            Self::InvalidUtf8 => write!(f, "invalid UTF-8 byte sequence"),
-        }
+        write!(f, "{}", self.0)
     }
 }
 
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Io(e) => Some(e),
-            Self::FailedToExecute { cause: Some(e), .. } => Some(e),
-            _ => None,
-        }
-    }
-}
+impl std::error::Error for Error {}
 
 impl From<std::io::Error> for Error {
     fn from(e: std::io::Error) -> Self {
-        Self::Io(e)
+        Self::new(format!("I/O error: {e}"))
     }
 }
 
@@ -142,13 +75,16 @@ impl From<std::fmt::Error> for Error {
 }
 
 impl From<std::str::Utf8Error> for Error {
-    fn from(_: std::str::Utf8Error) -> Self {
-        Self::InvalidUtf8
+    fn from(e: std::str::Utf8Error) -> Self {
+        Self::new(format!("invalid UTF-8 byte sequence: {e}"))
     }
 }
 
 impl From<std::string::FromUtf8Error> for Error {
-    fn from(_: std::string::FromUtf8Error) -> Self {
-        Self::InvalidUtf8
+    fn from(e: std::string::FromUtf8Error) -> Self {
+        Self::from(e.utf8_error())
     }
 }
+
+/// The file a rejected input is dumped into, named when a command fails.
+const INPUT_FILE: &str = ".mamediff.error.input";

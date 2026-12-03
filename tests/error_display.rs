@@ -42,7 +42,7 @@ fn input_is_named_as_a_cat_pipe_and_dumped_on_request() {
     // so that the failure can be reproduced by hand. The input outlives the
     // message: it is only written when asked for, not on every failure.
     let dir = tempfile::tempdir().expect("failed to create a temporary directory");
-    error.dump_input(dir.path());
+    Error::dump_input(dir.path(), "patch");
     assert_eq!(
         std::fs::read_to_string(dir.path().join(".mamediff.error.input"))
             .expect("the input should have been dumped"),

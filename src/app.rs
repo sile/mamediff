@@ -112,7 +112,7 @@ impl App {
                 }
                 Ok(())
             }
-            _ => Err(Error::unexpected_event(&event)),
+            _ => Err(Error::new(format!("unexpected event: {event:?}"))),
         }
     }
 
