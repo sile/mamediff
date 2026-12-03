@@ -1,3 +1,6 @@
+/// The file a rejected input is dumped into, named when a command fails.
+const INPUT_FILE: &str = ".mamediff.error.input";
+
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// What went wrong, in the words the user reads.
@@ -8,6 +11,38 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// here.
 #[derive(Debug)]
 pub struct Error(String);
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl From<std::io::Error> for Error {
+    fn from(e: std::io::Error) -> Self {
+        Self::new(format!("I/O error: {e}"))
+    }
+}
+
+impl From<std::fmt::Error> for Error {
+    fn from(e: std::fmt::Error) -> Self {
+        Self::new(format!("failed to render the frame: {e}"))
+    }
+}
+
+impl From<std::str::Utf8Error> for Error {
+    fn from(e: std::str::Utf8Error) -> Self {
+        Self::new(format!("invalid UTF-8 byte sequence: {e}"))
+    }
+}
+
+impl From<std::string::FromUtf8Error> for Error {
+    fn from(e: std::string::FromUtf8Error) -> Self {
+        Self::from(e.utf8_error())
+    }
+}
 
 impl Error {
     pub fn new<T: std::fmt::Display>(message: T) -> Self {
@@ -53,38 +88,3 @@ impl Error {
         let _ = std::fs::write(dir.join(INPUT_FILE), input);
     }
 }
-
-impl std::fmt::Display for Error {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.0)
-    }
-}
-
-impl std::error::Error for Error {}
-
-impl From<std::io::Error> for Error {
-    fn from(e: std::io::Error) -> Self {
-        Self::new(format!("I/O error: {e}"))
-    }
-}
-
-impl From<std::fmt::Error> for Error {
-    fn from(e: std::fmt::Error) -> Self {
-        Self::new(format!("failed to render the frame: {e}"))
-    }
-}
-
-impl From<std::str::Utf8Error> for Error {
-    fn from(e: std::str::Utf8Error) -> Self {
-        Self::new(format!("invalid UTF-8 byte sequence: {e}"))
-    }
-}
-
-impl From<std::string::FromUtf8Error> for Error {
-    fn from(e: std::string::FromUtf8Error) -> Self {
-        Self::from(e.utf8_error())
-    }
-}
-
-/// The file a rejected input is dumped into, named when a command fails.
-const INPUT_FILE: &str = ".mamediff.error.input";
