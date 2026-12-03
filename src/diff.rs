@@ -4,9 +4,10 @@ use std::{
     str::{FromStr, Lines},
 };
 
-use orfail::OrFail;
-
-use crate::git;
+use crate::{
+    error::{Error, Result},
+    git,
+};
 
 #[derive(Debug, Default, Clone)]
 pub struct Diff {
@@ -14,22 +15,22 @@ pub struct Diff {
 }
 
 impl Diff {
-    pub fn to_patch(&self) -> orfail::Result<String> {
+    pub fn to_patch(&self) -> Result<String> {
         let mut patch = String::new();
         for file in &self.files {
-            patch.push_str(&file.to_patch().or_fail()?);
+            patch.push_str(&file.to_patch()?);
         }
         Ok(patch)
     }
 }
 
 impl FromStr for Diff {
-    type Err = orfail::Failure;
+    type Err = Error;
 
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
+    fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
         let mut lines = s.lines().peekable();
         let mut file_diffs = Vec::new();
-        while let Some(file_diff) = FileDiff::parse(&mut lines).or_fail()? {
+        while let Some(file_diff) = FileDiff::parse(&mut lines)? {
             file_diffs.push(file_diff);
         }
         Ok(Self { files: file_diffs })
@@ -45,15 +46,15 @@ pub enum LineDiff {
 }
 
 impl FromStr for LineDiff {
-    type Err = orfail::Failure;
+    type Err = Error;
 
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
+    fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
         match s.chars().next() {
             Some('-') => Ok(Self::Old(s[1..].to_owned())),
             Some('+') => Ok(Self::New(s[1..].to_owned())),
             Some(' ') => Ok(Self::Both(s[1..].to_owned())),
             _ if s == "\\ No newline at end of file" => Ok(Self::NoNewlineAtEndOfFile),
-            _ => Err(orfail::Failure::new(format!("Unexpected diff line: {s}"))),
+            _ => Err(Error::new(format!("Unexpected diff line: {s}"))),
         }
     }
 }
@@ -177,7 +178,7 @@ impl ChunkDiff {
             .count()
     }
 
-    fn parse(lines: &mut Peekable<Lines>) -> orfail::Result<Option<Self>> {
+    fn parse(lines: &mut Peekable<Lines>) -> Result<Option<Self>> {
         let Some(line) = lines.peek() else {
             return Ok(None);
         };
@@ -186,21 +187,26 @@ impl ChunkDiff {
         }
         let line = lines.next().expect("infallible");
 
-        line.starts_with("@@ -")
-            .or_fail_with(|()| format!("unexpected diff line: {line}"))?;
+        if !line.starts_with("@@ -") {
+            return Err(Error::new(format!("unexpected diff line: {line}")));
+        }
 
         let (range_end, start_line) = if line.ends_with(" @@") {
             (line.len() - 3, None)
         } else {
-            let range_end = line.find(" @@ ").or_fail()?;
+            let range_end = line
+                .find(" @@ ")
+                .ok_or_else(|| Error::new(format!("unexpected diff chunk head line: {line:?}")))?;
             let start_line = line[range_end + " @@ ".len()..].to_owned();
             (range_end, Some(start_line))
         };
 
-        let line = &line["@@ -".len()..range_end];
-        let mut tokens = line.splitn(2, " +");
-        let old_range = LineRange::from_str(tokens.next().or_fail()?).or_fail()?;
-        let new_range = LineRange::from_str(tokens.next().or_fail()?).or_fail()?;
+        let range = &line["@@ -".len()..range_end];
+        let (old_range, new_range) = range
+            .split_once(" +")
+            .ok_or_else(|| Error::new(format!("unexpected diff chunk head line: {line:?}")))?;
+        let old_range = LineRange::from_str(old_range)?;
+        let new_range = LineRange::from_str(new_range)?;
 
         let mut line_diffs = Vec::new();
         while lines
@@ -208,8 +214,8 @@ impl ChunkDiff {
             .and_then(|line| line.chars().next())
             .is_some_and(|c| matches!(c, ' ' | '-' | '+' | '\\'))
         {
-            let line = lines.next().or_fail()?;
-            let diff = LineDiff::from_str(line).or_fail()?;
+            let line = lines.next().expect("infallible");
+            let diff = LineDiff::from_str(line)?;
             line_diffs.push(diff);
         }
 
@@ -260,23 +266,29 @@ impl ContentDiff {
         }
     }
 
-    fn parse(lines: &mut Peekable<Lines>) -> orfail::Result<Self> {
+    fn parse(lines: &mut Peekable<Lines>) -> Result<Self> {
         if lines.peek().is_none_or(|line| line.starts_with("diff ")) {
             return Ok(Self::Empty);
         }
 
-        let line = lines.next().or_fail()?;
+        let line = lines.next().expect("infallible");
         if line.starts_with("Binary files ") {
             return Ok(Self::Binary);
         }
 
-        line.starts_with("--- ").or_fail()?;
+        if !line.starts_with("--- ") {
+            return Err(Error::new(format!("unexpected diff line: {line}")));
+        }
 
-        let line = lines.next().or_fail()?;
-        line.starts_with("+++ ").or_fail()?;
+        let Some(line) = lines.next() else {
+            return Err(Error::new("unexpected end of diff (expected `+++` line)"));
+        };
+        if !line.starts_with("+++ ") {
+            return Err(Error::new(format!("unexpected diff line: {line}")));
+        }
 
         let mut chunks = Vec::new();
-        while let Some(chunk) = ChunkDiff::parse(lines).or_fail()? {
+        while let Some(chunk) = ChunkDiff::parse(lines)? {
             chunks.push(chunk);
         }
 
@@ -371,43 +383,50 @@ impl FileDiff {
         }
     }
 
-    fn parse(lines: &mut Peekable<Lines>) -> orfail::Result<Option<Self>> {
+    fn parse(lines: &mut Peekable<Lines>) -> Result<Option<Self>> {
         let Some(line) = lines.next() else {
             return Ok(None);
         };
 
         let path = if let Some(line) = line.strip_prefix("diff --git a/") {
-            let path = line.split(' ').next().or_fail()?;
+            let path = line
+                .split(' ')
+                .next()
+                .expect("split always yields at least one item");
             PathBuf::from(path)
         } else if let Some(line) = line.strip_prefix("diff --git \"a/") {
-            let path = line.split("\" ").next().or_fail()?;
-            git::parse_escaped_path(path).or_fail()?
+            let path = line
+                .split("\" ")
+                .next()
+                .expect("split always yields at least one item");
+            git::parse_escaped_path(path)?
         } else {
-            return Err(orfail::Failure::new(format!(
-                "unexpected git diff line: {line}"
-            )));
+            return Err(Error::new(format!("unexpected git diff line: {line}")));
         };
 
-        let line = lines.next().or_fail()?;
-        let this = if line.starts_with(IndexHeaderLine::PREFIX) {
-            let index = IndexHeaderLine::from_str(line).or_fail()?;
-            Self::parse_with_index(lines, path, index, None).or_fail()?
-        } else if line.starts_with(NewFileModeHeaderLine::PREFIX) {
-            let new_file_mode = NewFileModeHeaderLine::from_str(line).or_fail()?;
-            Self::parse_with_new_file_mode(lines, path, new_file_mode).or_fail()?
-        } else if line.starts_with(DeletedFileModeHeaderLine::PREFIX) {
-            let deleted_file_mode = DeletedFileModeHeaderLine::from_str(line).or_fail()?;
-            Self::parse_with_deleted_file_mode(lines, path, deleted_file_mode).or_fail()?
-        } else if line.starts_with(OldModeHeaderLine::PREFIX) {
-            let old_mode = OldModeHeaderLine::from_str(line).or_fail()?;
-            Self::parse_with_old_mode(lines, path, old_mode).or_fail()?
-        } else if line.starts_with(SimilarityIndexHeaderLine::PREFIX) {
-            let similarity_index = SimilarityIndexHeaderLine::from_str(line).or_fail()?;
-            Self::parse_with_similarity_index(lines, path, similarity_index).or_fail()?
-        } else {
-            return Err(orfail::Failure::new(format!(
-                "Unexpected diff header line: {line:?}"
+        let Some(line) = lines.next() else {
+            return Err(Error::new(format!(
+                "unexpected end of diff for {}",
+                path.display()
             )));
+        };
+        let this = if line.starts_with(IndexHeaderLine::PREFIX) {
+            let index = IndexHeaderLine::from_str(line)?;
+            Self::parse_with_index(lines, path, index, None)?
+        } else if line.starts_with(NewFileModeHeaderLine::PREFIX) {
+            let new_file_mode = NewFileModeHeaderLine::from_str(line)?;
+            Self::parse_with_new_file_mode(lines, path, new_file_mode)?
+        } else if line.starts_with(DeletedFileModeHeaderLine::PREFIX) {
+            let deleted_file_mode = DeletedFileModeHeaderLine::from_str(line)?;
+            Self::parse_with_deleted_file_mode(lines, path, deleted_file_mode)?
+        } else if line.starts_with(OldModeHeaderLine::PREFIX) {
+            let old_mode = OldModeHeaderLine::from_str(line)?;
+            Self::parse_with_old_mode(lines, path, old_mode)?
+        } else if line.starts_with(SimilarityIndexHeaderLine::PREFIX) {
+            let similarity_index = SimilarityIndexHeaderLine::from_str(line)?;
+            Self::parse_with_similarity_index(lines, path, similarity_index)?
+        } else {
+            return Err(Error::new(format!("Unexpected diff header line: {line:?}")));
         };
         Ok(Some(this))
     }
@@ -416,23 +435,19 @@ impl FileDiff {
         lines: &mut Peekable<Lines>,
         path: PathBuf,
         similarity_index: SimilarityIndexHeaderLine,
-    ) -> orfail::Result<Self> {
-        let line = lines.next().or_fail()?;
-        let rename_from = RenameFromHeaderLine::from_str(line).or_fail()?;
+    ) -> Result<Self> {
+        let rename_from = RenameFromHeaderLine::from_str(take_line(lines)?)?;
 
-        let line = lines.next().or_fail()?;
-        let rename_to = RenameToHeaderLine::from_str(line).or_fail()?;
+        let rename_to = RenameToHeaderLine::from_str(take_line(lines)?)?;
 
         let content = if lines
             .peek()
             .is_some_and(|l| l.starts_with(IndexHeaderLine::PREFIX))
         {
-            let line = lines.next().or_fail()?;
-            let index = IndexHeaderLine::from_str(line).or_fail()?;
-            let Self::Update { content, .. } =
-                Self::parse_with_index(lines, path, index, None).or_fail()?
+            let index = IndexHeaderLine::from_str(take_line(lines)?)?;
+            let Self::Update { content, .. } = Self::parse_with_index(lines, path, index, None)?
             else {
-                return Err(orfail::Failure::new("unexpected diff line"));
+                return Err(Error::new("unexpected diff line"));
             };
             Some(content)
         } else {
@@ -451,9 +466,8 @@ impl FileDiff {
         lines: &mut Peekable<Lines>,
         path: PathBuf,
         old_mode: OldModeHeaderLine,
-    ) -> orfail::Result<Self> {
-        let line = lines.next().or_fail()?;
-        let new_mode = NewModeHeaderLine::from_str(line).or_fail()?;
+    ) -> Result<Self> {
+        let new_mode = NewModeHeaderLine::from_str(take_line(lines)?)?;
 
         if lines.peek().is_some_and(|line| line.starts_with("diff")) {
             return Ok(Self::Chmod {
@@ -470,25 +484,36 @@ impl FileDiff {
                 new_mode: new_mode.mode,
             });
         };
-        let mut index = IndexHeaderLine::from_str(line).or_fail()?;
-        index.mode.is_none().or_fail()?;
+        let mut index = IndexHeaderLine::from_str(line)?;
+        if index.mode.is_some() {
+            return Err(Error::new(format!(
+                "unexpected index line with a mode: {line:?}"
+            )));
+        }
         index.mode = Some(new_mode.mode);
 
-        Self::parse_with_index(lines, path, index, Some(old_mode.mode)).or_fail()
+        Self::parse_with_index(lines, path, index, Some(old_mode.mode))
     }
 
     fn parse_with_new_file_mode(
         lines: &mut Peekable<Lines>,
         path: PathBuf,
         new_file_mode: NewFileModeHeaderLine,
-    ) -> orfail::Result<Self> {
-        let line = lines.next().or_fail()?;
-        let index = IndexHeaderLine::from_str(line).or_fail()?;
-        index.mode.is_none().or_fail()?;
-        (index.old_hash.parse::<u32>() == Ok(0))
-            .or_fail_with(|()| format!("unexpected added file's old hash: {}", index.old_hash))?;
+    ) -> Result<Self> {
+        let index = IndexHeaderLine::from_str(take_line(lines)?)?;
+        if index.mode.is_some() {
+            return Err(Error::new(
+                "unexpected mode in the index line of an added file",
+            ));
+        }
+        if index.old_hash.parse::<u32>() != Ok(0) {
+            return Err(Error::new(format!(
+                "unexpected added file's old hash: {}",
+                index.old_hash
+            )));
+        }
 
-        let content = ContentDiff::parse(lines).or_fail()?;
+        let content = ContentDiff::parse(lines)?;
         Ok(Self::New {
             path,
             hash: index.new_hash,
@@ -501,14 +526,21 @@ impl FileDiff {
         lines: &mut Peekable<Lines>,
         path: PathBuf,
         deleted_file_mode: DeletedFileModeHeaderLine,
-    ) -> orfail::Result<Self> {
-        let line = lines.next().or_fail()?;
-        let index = IndexHeaderLine::from_str(line).or_fail()?;
-        index.mode.is_none().or_fail()?;
-        (index.new_hash.parse::<u32>() == Ok(0))
-            .or_fail_with(|()| format!("unexpected deleted file's new hash: {}", index.new_hash))?;
+    ) -> Result<Self> {
+        let index = IndexHeaderLine::from_str(take_line(lines)?)?;
+        if index.mode.is_some() {
+            return Err(Error::new(
+                "unexpected mode in the index line of a deleted file",
+            ));
+        }
+        if index.new_hash.parse::<u32>() != Ok(0) {
+            return Err(Error::new(format!(
+                "unexpected deleted file's new hash: {}",
+                index.new_hash
+            )));
+        }
 
-        let content = ContentDiff::parse(lines).or_fail()?;
+        let content = ContentDiff::parse(lines)?;
         Ok(Self::Delete {
             path,
             hash: index.old_hash,
@@ -522,19 +554,21 @@ impl FileDiff {
         path: PathBuf,
         index: IndexHeaderLine,
         old_mode: Option<Mode>,
-    ) -> orfail::Result<Self> {
-        let content = ContentDiff::parse(lines).or_fail()?;
+    ) -> Result<Self> {
+        let content = ContentDiff::parse(lines)?;
         Ok(Self::Update {
             path,
             old_hash: index.old_hash,
             new_hash: index.new_hash,
             old_mode,
-            new_mode: index.mode.or_fail()?,
+            new_mode: index
+                .mode
+                .ok_or_else(|| Error::new("missing mode in the index line"))?,
             content,
         })
     }
 
-    fn to_patch(&self) -> orfail::Result<String> {
+    fn to_patch(&self) -> Result<String> {
         let mut patch = String::new();
         match self {
             FileDiff::New {
@@ -544,7 +578,7 @@ impl FileDiff {
                 ..
             } => {
                 if let ContentDiff::Binary = content {
-                    let diff = git::new_file_diff(path, true).or_fail()?;
+                    let diff = git::new_file_diff(path, true)?;
                     patch.push_str(&diff);
                 } else {
                     let path = path.display();
@@ -562,7 +596,7 @@ impl FileDiff {
                 ..
             } => {
                 if let ContentDiff::Binary = content {
-                    let diff = git::binary_file_diff(path).or_fail()?;
+                    let diff = git::binary_file_diff(path)?;
                     patch.push_str(&diff);
                 } else {
                     let path = path.display();
@@ -579,7 +613,7 @@ impl FileDiff {
                 ..
             } => {
                 if let ContentDiff::Binary = content {
-                    let diff = git::binary_file_diff(path).or_fail()?;
+                    let diff = git::binary_file_diff(path)?;
                     patch.push_str(&diff);
                 } else {
                     let path = path.display();
@@ -618,10 +652,10 @@ impl FileDiff {
 }
 
 impl FromStr for FileDiff {
-    type Err = orfail::Failure;
+    type Err = Error;
 
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        Self::parse(&mut s.lines().peekable()).or_fail()?.or_fail()
+    fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
+        Self::parse(&mut s.lines().peekable())?.ok_or_else(|| Error::new("empty diff"))
     }
 }
 
@@ -632,12 +666,20 @@ struct LineRange {
 }
 
 impl FromStr for LineRange {
-    type Err = orfail::Failure;
+    type Err = Error;
 
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let mut tokens = s.splitn(2, ',');
-        let start = usize::from_str(tokens.next().or_fail()?).or_fail()?;
-        let count = tokens.next().map(usize::from_str).transpose().or_fail()?;
+    fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
+        let (start, count) = s.split_once(',').unwrap_or((s, ""));
+        let start = usize::from_str(start)
+            .map_err(|e| Error::new(format!("invalid line range {s:?}: error={e}")))?;
+        let count = if count.is_empty() {
+            None
+        } else {
+            Some(
+                usize::from_str(count)
+                    .map_err(|e| Error::new(format!("invalid line range {s:?}: error={e}")))?,
+            )
+        };
         Ok(Self { start, count })
     }
 }
@@ -662,14 +704,16 @@ impl SimilarityIndexHeaderLine {
 }
 
 impl FromStr for SimilarityIndexHeaderLine {
-    type Err = orfail::Failure;
+    type Err = Error;
 
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        s.starts_with(Self::PREFIX).or_fail()?;
-        s.ends_with('%').or_fail()?;
-        let s = &s[Self::PREFIX.len()..s.len() - 1];
-        let percentage = s.parse::<u8>().or_fail()?;
-        (percentage <= 100).or_fail()?;
+    fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
+        let Some(body) = s.strip_prefix(Self::PREFIX) else {
+            return Err(Error::new(format!("unexpected line: {s:?}")));
+        };
+        let Some(body) = body.strip_suffix('%') else {
+            return Err(Error::new(format!("unexpected line: {s:?}")));
+        };
+        let percentage = parse_percentage(body)?;
         Ok(Self { percentage })
     }
 }
@@ -690,12 +734,13 @@ impl RenameFromHeaderLine {
 }
 
 impl FromStr for RenameFromHeaderLine {
-    type Err = orfail::Failure;
+    type Err = Error;
 
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        s.starts_with(Self::PREFIX).or_fail()?;
-        let path = PathBuf::from(&s[Self::PREFIX.len()..]);
-        Ok(Self { path })
+    fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
+        let path = strip_prefix(s, Self::PREFIX)?;
+        Ok(Self {
+            path: PathBuf::from(path),
+        })
     }
 }
 
@@ -715,12 +760,13 @@ impl RenameToHeaderLine {
 }
 
 impl FromStr for RenameToHeaderLine {
-    type Err = orfail::Failure;
+    type Err = Error;
 
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        s.starts_with(Self::PREFIX).or_fail()?;
-        let path = PathBuf::from(&s[Self::PREFIX.len()..]);
-        Ok(Self { path })
+    fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
+        let path = strip_prefix(s, Self::PREFIX)?;
+        Ok(Self {
+            path: PathBuf::from(path),
+        })
     }
 }
 
@@ -740,12 +786,10 @@ impl NewModeHeaderLine {
 }
 
 impl FromStr for NewModeHeaderLine {
-    type Err = orfail::Failure;
+    type Err = Error;
 
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        s.starts_with(Self::PREFIX).or_fail()?;
-        let s = &s[Self::PREFIX.len()..];
-        let mode = Mode::from_str(s).or_fail()?;
+    fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
+        let mode = Mode::from_str(strip_prefix(s, Self::PREFIX)?)?;
         Ok(Self { mode })
     }
 }
@@ -766,12 +810,10 @@ impl OldModeHeaderLine {
 }
 
 impl FromStr for OldModeHeaderLine {
-    type Err = orfail::Failure;
+    type Err = Error;
 
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        s.starts_with(Self::PREFIX).or_fail()?;
-        let s = &s[Self::PREFIX.len()..];
-        let mode = Mode::from_str(s).or_fail()?;
+    fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
+        let mode = Mode::from_str(strip_prefix(s, Self::PREFIX)?)?;
         Ok(Self { mode })
     }
 }
@@ -792,12 +834,10 @@ impl NewFileModeHeaderLine {
 }
 
 impl FromStr for NewFileModeHeaderLine {
-    type Err = orfail::Failure;
+    type Err = Error;
 
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        s.starts_with(Self::PREFIX).or_fail()?;
-        let s = &s[Self::PREFIX.len()..];
-        let mode = Mode::from_str(s).or_fail()?;
+    fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
+        let mode = Mode::from_str(strip_prefix(s, Self::PREFIX)?)?;
         Ok(Self { mode })
     }
 }
@@ -818,12 +858,10 @@ impl DeletedFileModeHeaderLine {
 }
 
 impl FromStr for DeletedFileModeHeaderLine {
-    type Err = orfail::Failure;
+    type Err = Error;
 
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        s.starts_with(Self::PREFIX).or_fail()?;
-        let s = &s[Self::PREFIX.len()..];
-        let mode = Mode::from_str(s).or_fail()?;
+    fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
+        let mode = Mode::from_str(strip_prefix(s, Self::PREFIX)?)?;
         Ok(Self { mode })
     }
 }
@@ -846,22 +884,22 @@ impl IndexHeaderLine {
 }
 
 impl FromStr for IndexHeaderLine {
-    type Err = orfail::Failure;
+    type Err = Error;
 
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        s.starts_with(Self::PREFIX).or_fail()?;
-        let s = &s[Self::PREFIX.len()..];
+    fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
+        let body = strip_prefix(s, Self::PREFIX)?;
 
-        let mut tokens = s.splitn(2, ' ');
-        let hashes = tokens.next().or_fail()?;
-        let mode = tokens.next().map(Mode::from_str).transpose().or_fail()?;
+        let (hashes, mode) = match body.split_once(' ') {
+            Some((hashes, mode)) => (hashes, Some(Mode::from_str(mode)?)),
+            None => (body, None),
+        };
 
-        let mut tokens = hashes.splitn(2, "..");
-        let old_hash = tokens.next().or_fail()?.to_owned();
-        let new_hash = tokens.next().or_fail()?.to_owned();
+        let (old_hash, new_hash) = hashes
+            .split_once("..")
+            .ok_or_else(|| Error::new(format!("unexpected index line: {s:?}")))?;
         Ok(Self {
-            old_hash,
-            new_hash,
+            old_hash: old_hash.to_owned(),
+            new_hash: new_hash.to_owned(),
             mode,
         })
     }
@@ -881,11 +919,14 @@ impl std::fmt::Display for IndexHeaderLine {
 pub struct Mode(pub u32);
 
 impl FromStr for Mode {
-    type Err = orfail::Failure;
+    type Err = Error;
 
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        (s.len() == 6).or_fail()?;
-        let mode = u32::from_str_radix(s, 8).or_fail()?;
+    fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
+        if s.len() != 6 {
+            return Err(Error::new(format!("unexpected mode: {s:?}")));
+        }
+        let mode = u32::from_str_radix(s, 8)
+            .map_err(|e| Error::new(format!("unexpected mode: {s:?} ({e})")))?;
         Ok(Self(mode))
     }
 }
@@ -896,56 +937,83 @@ impl std::fmt::Display for Mode {
     }
 }
 
+fn take_line<'a>(lines: &mut Peekable<Lines<'a>>) -> Result<&'a str> {
+    // The header lines that call this are followed by more header lines in
+    // every diff `git` produces, but a truncated input must not panic, so the
+    // missing line is reported here rather than unwrapped by each caller.
+    lines
+        .next()
+        .ok_or_else(|| Error::new("unexpected end of diff"))
+}
+
+fn strip_prefix<'a>(s: &'a str, prefix: &str) -> Result<&'a str> {
+    s.strip_prefix(prefix)
+        .ok_or_else(|| Error::new(format!("unexpected line: {s:?}")))
+}
+
+fn parse_percentage(s: &str) -> Result<u8> {
+    // `git` writes a percentage of at most 100, and a diff that says otherwise
+    // is not one mamediff produced.
+
+    let percentage = s
+        .parse::<u8>()
+        .map_err(|e| Error::new(format!("unexpected percentage: {s:?} ({e})")))?;
+    if percentage > 100 {
+        return Err(Error::new(format!("unexpected percentage: {s:?}")));
+    }
+    Ok(percentage)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn parse_header_line() -> orfail::Result<()> {
+    fn parse_header_line() -> Result<()> {
         let line = "old mode 100644";
-        let v = OldModeHeaderLine::from_str(line).or_fail()?;
+        let v = OldModeHeaderLine::from_str(line)?;
         assert_eq!(v.mode.0, 0o100644);
         assert_eq!(v.to_string(), line);
 
         let line = "new mode 100755";
-        let v = NewModeHeaderLine::from_str(line).or_fail()?;
+        let v = NewModeHeaderLine::from_str(line)?;
         assert_eq!(v.mode.0, 0o100755);
         assert_eq!(v.to_string(), line);
 
         let line = "deleted file mode 100644";
-        let v = DeletedFileModeHeaderLine::from_str(line).or_fail()?;
+        let v = DeletedFileModeHeaderLine::from_str(line)?;
         assert_eq!(v.mode.0, 0o100644);
         assert_eq!(v.to_string(), line);
 
         let line = "new file mode 100644";
-        let v = NewFileModeHeaderLine::from_str(line).or_fail()?;
+        let v = NewFileModeHeaderLine::from_str(line)?;
         assert_eq!(v.mode.0, 0o100644);
         assert_eq!(v.to_string(), line);
 
         let line = "rename from old_name.txt";
-        let v = RenameFromHeaderLine::from_str(line).or_fail()?;
+        let v = RenameFromHeaderLine::from_str(line)?;
         assert_eq!(v.path, PathBuf::from("old_name.txt"));
         assert_eq!(v.to_string(), line);
 
         let line = "rename to new_name.txt";
-        let v = RenameToHeaderLine::from_str(line).or_fail()?;
+        let v = RenameToHeaderLine::from_str(line)?;
         assert_eq!(v.path, PathBuf::from("new_name.txt"));
         assert_eq!(v.to_string(), line);
 
         let line = "similarity index 85%";
-        let v = SimilarityIndexHeaderLine::from_str(line).or_fail()?;
+        let v = SimilarityIndexHeaderLine::from_str(line)?;
         assert_eq!(v.percentage, 85);
         assert_eq!(v.to_string(), line);
 
         let line = "index a1b2c3d..4e5f6g7 100644";
-        let v = IndexHeaderLine::from_str(line).or_fail()?;
+        let v = IndexHeaderLine::from_str(line)?;
         assert_eq!(v.old_hash, "a1b2c3d");
         assert_eq!(v.new_hash, "4e5f6g7");
         assert_eq!(v.mode, Some(Mode(0o100644)));
         assert_eq!(v.to_string(), line);
 
         let line = "index a1b2c3d..4e5f6g7";
-        let v = IndexHeaderLine::from_str(line).or_fail()?;
+        let v = IndexHeaderLine::from_str(line)?;
         assert_eq!(v.old_hash, "a1b2c3d");
         assert_eq!(v.new_hash, "4e5f6g7");
         assert_eq!(v.mode, None);
@@ -955,7 +1023,7 @@ mod tests {
     }
 
     #[test]
-    fn chunks() -> orfail::Result<()> {
+    fn chunks() -> Result<()> {
         let text = r#"diff --git a/src/git.rs b/src/git.rs
 index e3bdb24..dd04db5 100644
 --- a/src/git.rs
@@ -967,10 +1035,10 @@ index e3bdb24..dd04db5 100644
 -            Some('+') => Ok(Self::New(s[1..].to_owned())),
 +            Some('++') => Ok(Self::New(s[1..].to_owned())),
              Some(' ') => Ok(Self::Both(s[1..].to_owned())),
-             _ => Err(orfail::Failure::new(format!("Unexpected diff line: {s}"))),
+             _ => Err(Error::new(format!("Unexpected diff line: {s}"))),
          }"#;
 
-        let diff = Diff::from_str(text).or_fail()?;
+        let diff = Diff::from_str(text)?;
         assert_eq!(diff.files.len(), 1);
         assert!(matches!(diff.files[0], FileDiff::Update { .. }));
 
@@ -1000,7 +1068,7 @@ index 0000000..c2bf1c3
 @@ -0,0 +1 @@
 +pub mod git;"#;
 
-        let diff = Diff::from_str(text).or_fail()?;
+        let diff = Diff::from_str(text)?;
         assert_eq!(diff.files.len(), 5);
         assert!(matches!(diff.files[0], FileDiff::Rename { .. }));
         assert!(matches!(diff.files[1], FileDiff::Chmod { .. }));
@@ -1023,7 +1091,7 @@ index 1961029..12ecda3
   "anstyle-query",
   "anstyle-wincon","#;
 
-        let diff = Diff::from_str(text).or_fail()?;
+        let diff = Diff::from_str(text)?;
         assert_eq!(diff.files.len(), 1);
         assert!(matches!(diff.files[0], FileDiff::Update { .. }));
 
@@ -1032,7 +1100,7 @@ new file mode 100755
 index 0000000..baec60b
 Binary files /dev/null and b/ls differ"#;
 
-        let diff = Diff::from_str(text).or_fail()?;
+        let diff = Diff::from_str(text)?;
         assert_eq!(diff.files.len(), 1);
         assert!(matches!(diff.files[0], FileDiff::New { .. }));
 
@@ -1040,7 +1108,7 @@ Binary files /dev/null and b/ls differ"#;
 index baec60b..a53cdf4 100755
 Binary files a/ls and b/ls differ"#;
 
-        let diff = Diff::from_str(text).or_fail()?;
+        let diff = Diff::from_str(text)?;
         assert_eq!(diff.files.len(), 1);
         assert!(matches!(diff.files[0], FileDiff::Update { .. }));
 
@@ -1053,7 +1121,7 @@ index 0000000..684e22a
 +u0_a327@localhost.11073
 \ No newline at end of file"#;
 
-        let diff = Diff::from_str(text).or_fail()?;
+        let diff = Diff::from_str(text)?;
         assert_eq!(diff.files.len(), 1);
         assert!(matches!(diff.files[0], FileDiff::New { .. }));
 
@@ -1072,7 +1140,7 @@ index d33f81c..fce276a 100644
      #[serde(default)]
      pub bar: bool,
      pub baz: bool,"#;
-        let diff = Diff::from_str(text).or_fail()?;
+        let diff = Diff::from_str(text)?;
         assert_eq!(diff.files.len(), 1);
         assert!(matches!(diff.files[0], FileDiff::Rename { .. }));
 
@@ -1093,7 +1161,7 @@ index 315f0d6..04f0902 100644
 -      - run: cargo check --all
 \ No newline at end of file
 +      - run: cargo check --all"#;
-        let diff = Diff::from_str(text).or_fail()?;
+        let diff = Diff::from_str(text)?;
         assert_eq!(diff.files.len(), 1);
         assert!(matches!(diff.files[0], FileDiff::Update { .. }));
 
