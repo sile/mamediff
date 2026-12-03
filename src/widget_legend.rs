@@ -20,15 +20,9 @@ impl LegendWidget {
     /// Returns the title on the bottom border and the rows above it.
     fn content(&self, tree: &DiffTreeWidget) -> (&'static str, Vec<String>) {
         if self.hide {
-            return ("s(H)ow", Vec::new());
+            return hidden();
         }
-        let items = action::BINDINGS
-            .iter()
-            .filter(|binding| binding.action.is_applicable(tree))
-            .filter_map(|binding| binding.label)
-            .map(|label| format!(" {label}"))
-            .collect();
-        ("(H)ide", items)
+        ("(H)ide", rows_where(|action| action.is_applicable(tree)))
     }
 
     pub fn toggle_hide(&mut self) {
@@ -36,23 +30,47 @@ impl LegendWidget {
     }
 }
 
+/// The title and rows of a legend that is put away.
+fn hidden() -> (&'static str, Vec<String>) {
+    ("s(H)ow", Vec::new())
+}
+
+/// The labels of the rows whose action the predicate accepts, in table order.
+fn rows_where(keep: impl Fn(&action::Action) -> bool) -> Vec<String> {
+    action::BINDINGS
+        .iter()
+        .filter(|binding| keep(&binding.action))
+        .filter_map(|binding| binding.label)
+        .map(|label| format!(" {label}"))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn tree() -> DiffTreeWidget {
-        DiffTreeWidget::new(tuinix::TerminalSize::rows_cols(24, 80)).expect("the tree needs a size")
-    }
-
-    // The applicability filter needs a tree, and a tree needs a Git repository
-    // as the working directory, which another test in this crate changes for
-    // the whole process. The unfiltered table is checked in `tests/bindings.rs`
-    // instead, and this test only pins what hiding does.
     #[test]
     fn hiding_drops_the_rows_and_offers_the_way_back() {
-        let legend = LegendWidget { hide: true };
-        let (title, items) = legend.content(&tree());
+        let (title, items) = hidden();
         assert_eq!(title, "s(H)ow");
         assert!(items.is_empty());
+    }
+
+    // The labels are read without a tree: `DiffTreeWidget::new` runs
+    // `git diff`, which there is no repository here to answer, and another
+    // test in this crate changes the working directory for the whole process.
+    // Which rows a tree applies to is left to the table's own tests.
+    #[test]
+    fn every_labelled_row_is_listed() {
+        let items = rows_where(|_| true);
+        let labels: Vec<&str> = action::BINDINGS
+            .iter()
+            .filter_map(|binding| binding.label)
+            .collect();
+        assert_eq!(
+            items,
+            labels.iter().map(|l| format!(" {l}")).collect::<Vec<_>>()
+        );
+        assert!(!items.is_empty());
     }
 }
