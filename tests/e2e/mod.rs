@@ -9,8 +9,6 @@
 //!
 //! [kk]: https://github.com/sile/kk/blob/main/tests/e2e/mod.rs
 
-#![allow(dead_code)]
-
 use std::{
     path::{Path, PathBuf},
     process::Command,
@@ -24,7 +22,7 @@ const WAIT_TIMEOUT: Duration = Duration::from_secs(10);
 ///
 /// Using the target directory keeps the working tree clean and avoids `/tmp`,
 /// which is not reliably writable in every environment these tests run in.
-pub fn scratch_dir(name: &str) -> PathBuf {
+fn scratch_dir(name: &str) -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
         .join("e2e")
         .join(name);
