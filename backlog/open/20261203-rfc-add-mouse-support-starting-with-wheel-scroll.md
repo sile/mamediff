@@ -4,9 +4,10 @@
 
 mamediff turns mouse reporting on and maps the wheel to the diff tree's
 scroll, and nothing else: a wheel notch moves the view by a fixed number of
-rows without moving the cursor or changing what is expanded, and every other
-mouse event -- press, release, drag, motion -- is dropped where it is
-received. The first goal is a scroll a pointer can drive; clicks, selection,
+rows and leaves the cursor and the expanded nodes alone unless the cursor
+would be left off screen, in which case it is put back on the row at the
+edge of the frame that starts its level; every other mouse event -- press,
+release, drag, motion -- is dropped where it is received. The first goal is a scroll a pointer can drive; clicks, selection,
 and region scrolling are deliberately out of scope, so that the first mouse
 support does not have to decide how a screen position maps back to a node.
 
@@ -71,19 +72,34 @@ The mode is what mamediff is, not a setting.
 
 Add `Action::ScrollUp` and `Action::ScrollDown`, with a `step` payload: how
 many rows one notch moves the view. They are not `MoveUp` and `MoveDown`
-under a different name. `MoveUp`/`MoveDown` move the cursor and then move the
-view only if the cursor left it; a wheel notch that moved the cursor would
-make the wheel a slow `j`, and would change what `s` and `D` act on as a
-side effect of scrolling. `ScrollUp`/`ScrollDown` move the view and leave
-the cursor where it is, so the cursor can be off screen, and the scroll is
-clamped to the tree: a scroll past the top or the bottom does nothing rather
-than moving the cursor back into view.
+under a different name. `MoveUp`/`MoveDown` move the cursor one row and then
+move the view only if the cursor left it; a notch that moved the cursor by
+one row would make the wheel a slow `j`. A notch moves the view by `step`
+rows and leaves the cursor on its row, whatever that row is: a two-row chunk
+and a forty-row chunk take the wheel the same distance, because the wheel
+is a reading aid and not a tree walk.
+
+What it may not leave behind is a cursor off screen. A cursor outside the
+frame is a cursor the user cannot see while `s`, `D`, `u` and `t` still act
+on it, so once the view has moved, a cursor the frame no longer contains is
+moved back into it, to the row at the edge nearest where it went out: below
+the frame it goes to the topmost row, above it to the bottom row. That row
+is then walked to the start of its level -- up, past the lines and chunks
+and files that are not the first row of what they belong to, to the first
+row of the innermost node that starts the frame. Scrolling down past a
+file's last line therefore lands the cursor on the first row of the next
+file, not halfway down it: the cursor only crosses levels when the edge of
+the frame cuts through one.
 
 `App` keeps the view in `frame_row_start`; the scroll is
 `frame_row_start = min(max(frame_row_start + step, 0), rows.saturating_sub(1))`,
-where `rows` is `tree.rows()`, the number of rows the tree draws. The rows
+where `rows` is `tree.rows()`, the number of rows the tree draws, followed by
+the clamp of the cursor to the frame when it fell outside it. The rows
 themselves are unchanged, so nothing about the diff's parsed form or its
-expanded nodes is touched: a scroll is not a reload.
+expanded nodes is touched: a scroll is not a reload. `j`/`k` and `recenter`
+are left exactly as they are; moving the cursor is still what moves it in
+the ordinary case, and the wheel is the one thing that moves the view
+first.
 
 ### Decoding the wheel
 
@@ -118,9 +134,16 @@ longer than the screen.
 **Bind the wheel as `MoveUp`/`MoveDown`.** This is the smallest change --
 no new action, no new payload, one more trigger -- and it is the one a reader
 who has used `vim` with a mouse will expect. It is rejected because the
-wheel then moves the cursor, so a scroll decides which chunk `s` stages.
-Scrolling is looking; it should not be able to change what the next command
-acts on.
+wheel then moves the cursor a row per notch, so a scroll decides which chunk
+`s` stages, and two notches cover a different amount of the diff depending
+on how long the rows under the pointer happen to be.
+
+**Leave the cursor where it is, even off screen.** This is the purest form
+of "scrolling is looking", and it is rejected because a cursor the frame
+does not show is a chunk `s` will edit without the user seeing it. The rule
+this RFC settles on -- the view moves first, and the cursor follows only
+when it has to -- keeps `s` acting on something visible without making the
+wheel a tree walk.
 
 **Leave mouse reporting off and add faster key scrolls (`C-d`, `C-u`, `g`,
 `G`).** This is defensible, and it is what a tool that wants to stay inside
@@ -160,11 +183,10 @@ being mapped.
   Region-local scrolling is the click RFC's problem, since it needs the
   hit-testing that clause deliberately leaves out.
 - **Does `frame_row_start` survive a reload?** `reload()` keeps the expanded
-  nodes; it does not today restore the view, and after a scroll the cursor
-  can be off screen, so a reload that clamps the view to the cursor would
-  undo the scroll. The expected answer is that the view is left alone, and
-  that the next `MoveUp`/`MoveDown` scrolls it back to the cursor through the
-  existing `scroll_if_need`.
+  nodes; it does not today restore the view. The expected answer is that the
+  view is left alone, so a stage does not move it. The cursor is inside the
+  frame whenever the view moves, so after a reload it keeps the screen row it
+  had, and the next `MoveUp`/`MoveDown` scrolls the view to it as before.
 
 ## Outcome
 
