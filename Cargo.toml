@@ -2,7 +2,6 @@
 name = "mamediff"
 version = "0.5.1"
 edition = "2024"
-rust-version = "1.88"
 authors = ["Takeru Ohta <phjgt308@gmail.com>"]
 license = "MIT"
 description = "A TUI editor for managing unstaged and staged Git diffs"
@@ -11,9 +10,10 @@ readme = "README.md"
 categories = ["command-line-utilities"]
 
 [dependencies]
-mame = "0.3.0"
+libc = "0.2"
 noargs = "0.4.1"
-tuinix = "0.3.2"
+tuinix = "0.8.1"
+unicode-width = "0.2.3"
 
 [dev-dependencies]
-tempfile = "3.15.0"
+termnix = "0.5.3"
