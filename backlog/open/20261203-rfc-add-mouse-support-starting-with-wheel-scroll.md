@@ -22,7 +22,7 @@ and is named in `Alternatives` only as what this one leaves out.
 
 It also does not decide how mamediff gets onto the newer `tuinix`, which it
 assumes; the move is
-[20261203-plan-move-to-tuinix-08-and-drop-mame](20261203-plan-move-to-tuinix-08-and-drop-mame.md),
+[20261203-plan-move-to-tuinix-08-and-drop-mame](../closed/20261203-plan-move-to-tuinix-08-and-drop-mame.md),
 and this RFC's first step is that item's last one.
 
 ## Motivation
@@ -49,7 +49,7 @@ The design is a mode switch and one new action, in that order.
 
 ### Enabling the mode
 
-[20261203-plan-move-to-tuinix-08-and-drop-mame](20261203-plan-move-to-tuinix-08-and-drop-mame.md)
+[20261203-plan-move-to-tuinix-08-and-drop-mame](../closed/20261203-plan-move-to-tuinix-08-and-drop-mame.md)
 has to land first: until the move, `App` is built on `tuinix::Terminal`,
 which has no method that enables the mode, and the move is what puts the
 driver under mamediff's own loop. This RFC is written against the `tuinix`

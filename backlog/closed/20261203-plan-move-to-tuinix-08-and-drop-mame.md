@@ -50,31 +50,31 @@ deleted what they would have ported.
 
 ## Steps
 
-- [ ] Inventory what `mame` provides today -- `legend::Legend` and
+- [x] Inventory what `mame` provides today -- `legend::Legend` and
       `terminal::UnicodeTerminalFrame`/`char_cols`/`str_cols` -- and write the
       list with the file and line of each use into `## Notes`, so the
       replacement can be ordered by risk rather than by module order.
-- [ ] Bump `tuinix` to 0.8 in `Cargo.toml` and fix the mechanical breakages
+- [x] Bump `tuinix` to 0.8 in `Cargo.toml` and fix the mechanical breakages
       (`TerminalSize`/`TerminalPosition`/`TerminalStyle` names,
       `Frame`/`Style`/`Position`/`Size`, the terminal driver and input
       decoder), leaving `mame` in place for the parts not yet replaced, so
       the crate compiles at every step.
-- [ ] Replace `canvas.rs`'s `into_frame` with a direct `tuinix::Frame` writer:
+- [x] Replace `canvas.rs`'s `into_frame` with a direct `tuinix::Frame` writer:
       each `FrameLine`'s tokens become styled runs written at the same row and
       column, `Token::cols` uses `tuinix`'s column function, and the
       control-character escaping in `Token::with_style` and the "…" padding
       in `split_prefix_off` keep their behaviour.
-- [ ] Rewrite the legend on
+- [x] Rewrite the legend on
       [kk](https://github.com/sile/kk)'s approach: `LegendWidget` produces the
       row strings (mamediff's live, applicability-filtered list) plus the
       bottom border, a `legend_size`/`full_legend_size` pair decides from the
       frame size whether the box fits whole, and `render_legend` paints it
       into a frame of its own and pastes it into the top-right corner. The
       border is plain characters, not box-drawing glyphs.
-- [ ] Drop `mame` from `Cargo.toml`, run `cargo build --all-targets` and
+- [x] Drop `mame` from `Cargo.toml`, run `cargo build --all-targets` and
       `cargo test` to find leftovers, and add the frame tests that pin the
       legend's corner placement and its nothing-when-it-does-not-fit rule.
-- [ ] Run `cargo package --list` and `cargo run` in a scratch Git repository
+- [x] Run `cargo package --list` and `cargo run` in a scratch Git repository
       as the last check: the startup frame, the legend toggle (`H`), and a
       stage/discard round trip each behave as before.
 
@@ -113,3 +113,40 @@ deleted what they would have ported.
 - If the plan turns out too big, the step to cut is the legend rewrite:
   `mame::legend::Legend` can stay until its own item replaces it, since the
   `tuinix` bump and the frame writer stand on their own.
+
+## Outcome
+
+Done in `5998adc` (the merge of the branch's commits `aeb9237`,
+`187dd56`, `2893102`, `4c28c22`, `eea3378`, and `2920ddf`). `mame` is gone
+from `Cargo.toml` and `Cargo.lock`, and `src/canvas.rs` writes into
+`tuinix::Frame` directly, so `into_frame` and the `mame` column functions
+have no successor to convert to.
+
+The shape differs from the Goal in five places.
+
+- The dependency list is longer than `noargs` and `tuinix`. `tuinix` 0.8
+  hands the event loop to the caller, so `src/app.rs` polls the input and
+  resize descriptors itself and has `libc` for the `poll` call; and 0.8 has
+  no column measurement, `Char::new(ch, width, style)` taking the width from
+  the caller, so `unicode-width` is a direct dependency and `char_cols` and
+  `str_cols` in `src/canvas.rs` are thin wrappers over it rather than over
+  `mame`.
+- The legend is mamediff's own, but not the two-frame paste the Goal
+  describes. `LegendWidget` produces whole row strings with the bottom
+  border last and sizes them against the frame, as the plan asked; the box
+  is then drawn onto the diff's own `Canvas` at the frame's top-right corner
+  rather than into a second frame, since the canvas already clips to the
+  frame and the second frame only cost a copy.
+- The corner placement and the toggle are checked against the real binary
+  behind a PTY, in `tests/e2e_legend.rs`, not against the frame type, which
+  is the shape the next plan's e2e step asks for anyway.
+- The legend's box is drawn with box-drawing characters, not the plain
+  strokes the Goal named: `┌`/`│`/`└`/`─` on screen, and the tests find the
+  box by the bottom border.
+- `rust-version` is not kept. The crate is a binary with one consumer, so
+  the field had nothing to promise, and it went rather than being pinned to
+  what `tuinix` 0.8 wants.
+
+Two dependencies were dropped on the way that the plan did not name: `mame`
+as planned, and `tempfile`, whose two uses in the tests became `mktemp -d`
+and a scratch directory under `CARGO_TARGET_TMPDIR`.
