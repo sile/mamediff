@@ -4,10 +4,7 @@
 //! PTY and an I/O-free terminal emulator. Keys are written through the
 //! session's input queue and the rendered grid is read back from the emulator,
 //! so the tests see the same bytes a real terminal would send and the same grid
-//! a real terminal would show. This is the layout [kk] uses for its own e2e
-//! tests.
-//!
-//! [kk]: https://github.com/sile/kk/blob/main/tests/e2e/mod.rs
+//! a real terminal would show.
 
 use std::{
     path::{Path, PathBuf},
@@ -48,8 +45,8 @@ impl MamediffHarness {
     ///
     /// `extra_args` is passed on the command line, so a test can start with
     /// `--hide-legend`. `MAMEDIFF_HIDE_LEGEND` is dropped from the child's
-    /// environment for the same reason kk's harness drops its own: a developer
-    /// with it exported would otherwise start every test hidden.
+    /// environment so that a developer who has it exported does not start every
+    /// test with the legend hidden.
     pub fn open(repo: &Path, extra_args: &[&str]) -> Self {
         let mut command = Command::new(mamediff_binary());
         command.env_remove("MAMEDIFF_HIDE_LEGEND");
