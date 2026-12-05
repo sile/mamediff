@@ -37,65 +37,65 @@ stays out of the repository.
 
 ## Steps
 
-- [ ] Decide the fork between a workspace split and a single crate; because
+- [x] Decide the fork between a workspace split and a single crate; because
       the current `src/lib.rs` is a library whose only consumer is
       `src/main.rs`, write the decision down in `## Notes` before touching
       Cargo.toml.
-- [ ] Rewrite the `[package]` section of `Cargo.toml`: drop `homepage` and
+- [x] Rewrite the `[package]` section of `Cargo.toml`: drop `homepage` and
       `authors`, replace `exclude` with the `include` list from the
       [sile-rust skill](https://github.com/sile/skills/blob/main/sile-rust/SKILL.md)
       (`/Cargo.toml`, `/LICENSE*`, `/README.md`, `/configs/**/*.jsonc`,
       `/src/**/*.rs`, `/tests/**/*.rs`), keep `edition = "2024"` and
       `rust-version`, and confirm with `cargo package --list` that
       `backlog/`, `.github/`, and `mamediff.gif` stay out of the package.
-- [ ] Add `[term] quiet = true` to `.cargo/config.toml` next to the existing
+- [x] Add `[term] quiet = true` to `.cargo/config.toml` next to the existing
       `[alias] dev = "run"`, so CI logs of passing tests stop carrying the
       per-test boilerplate.
-- [ ] Add `#![warn(missing_docs)]` and `#![forbid(unsafe_code)]` to
+- [x] Add `#![warn(missing_docs)]` and `#![forbid(unsafe_code)]` to
       `src/lib.rs` and bring the build back to zero warnings by documenting
       every public item (`App`, `Action`, `Canvas`, `Token`, `Frame`,
       `FrameLine`, `Diff`, `FileDiff`, `ChunkDiff`, `LineDiff`, `ContentDiff`,
       `Mode`, `SimilarityIndexHeaderLine`, `DiffTreeWidget`, `DiffTreeNode`
       where public, `LegendWidget`, and the `git`/`canvas` functions).
-- [ ] Rewrite imports per the skill: in `src/app.rs`, `src/widget_legend.rs`,
+- [x] Rewrite imports per the skill: in `src/app.rs`, `src/widget_legend.rs`,
       `src/action.rs`, and `src/canvas.rs`, replace `use mame::…`,
       `use tuinix::…`, `use nojson::…` with fully qualified
       paths or trait-only `use`; in `src/main.rs`, replace
       `use mamediff::{app::App, git}` so the binary names the library in the
       same style it would name any dependency.
-- [ ] Replace every `unwrap`/`unwrap_err` in `src/` with
+- [x] Replace every `unwrap`/`unwrap_err` in `src/` with
       `expect`/`expect_err` (the obvious sites are
       `src/git.rs` and `src/widget_diff_tree.rs`), running `cargo clippy
       --all-targets -- -D warnings` to find the rest.
-- [ ] Move the API-level tests out of `src/diff.rs` and `src/git.rs` into
+- [x] Move the API-level tests out of `src/diff.rs` and `src/git.rs` into
       `tests/diff.rs` and `tests/git.rs`, keeping in `src/` only the tests
       that need a private item.
-- [ ] Add `[dev-dependencies] termnix = "0.5"` and a `tests/e2e/mod.rs`
+- [x] Add `[dev-dependencies] termnix = "0.5"` and a `tests/e2e/mod.rs`
       session harness on the model of
       [kk's `tests/e2e/mod.rs`](https://github.com/sile/kk/blob/main/tests/e2e/mod.rs):
       a `termnix::Session` owning the PTY and the terminal emulator, a `Drop`
       that quits the child, `CARGO_TARGET_TMPDIR` scratch dirs, and polling
       for observable state rather than sleeping; drive the binary's startup
       and a stage/discard round trip in a temporary Git repository.
-- [ ] Move the frame-snapshot tests onto the same harness: bold and other
+- [x] Move the frame-snapshot tests onto the same harness: bold and other
       styling is checked against the screen `termnix` renders rather than
       against mamediff's own frame type, so the tests survive the frame
       rewrite and no widget internals are asserted on.
-- [ ] Replace `.github/workflows/ci.yml` with the
+- [x] Replace `.github/workflows/ci.yml` with the
       [kk](https://github.com/sile/kk/blob/main/.github/workflows/ci.yml)
       shape: a `check` job on `--all-targets`, a `test` job running
       `--all-targets` and `--doc`, an
       `msrv` job reading `rust-version` from `Cargo.toml` and building the
       library, and a `lints` job running fmt, clippy, and `cargo doc` with
       `RUSTDOCFLAGS=-D warnings`; keep the SHA-pinned checkout action.
-- [ ] Rework `.github/workflows/release.yml` along
+- [x] Rework `.github/workflows/release.yml` along
       [kk's release.yml](https://github.com/sile/kk/blob/main/.github/workflows/release.yml):
       a first `validate` job that compares the tag against the `Cargo.toml`
       version, re-runs the
       CI commands, and runs `cargo publish --dry-run`; then `publish`; then
       `github-release`; then the binary-upload jobs, which must be rewritten to
       run after the GitHub Release exists since they upload assets to it.
-- [ ] Note in the plan what was deliberately not taken from
+- [x] Note in the plan what was deliberately not taken from
       [kk](https://github.com/sile/kk): the `tuinix`/`termnix` bumps and the
       example/test layout that mamediff does not have.
 
@@ -134,3 +134,29 @@ stays out of the repository.
   and the e2e work can move to its own item without blocking either.
 
 ## Outcome
+
+The plan shipped in two pull requests, #31 for the `tuinix` 0.8 move and #32
+for this one. The steps that differ from what was written above:
+
+- `rust-version` is gone rather than kept. The crate is a binary, so a lower
+  bound buys nothing, and the `msrv` job went with it. CI is `check`, `test`,
+  and `lints`, each on `--all-targets`; the lints job also runs
+  `cargo test --doc` and `cargo doc` under `RUSTDOCFLAGS=-D warnings`.
+- `src/lib.rs` uses `#![deny(unsafe_code)]`, not `forbid`. `App::run` polls
+  through `libc::poll`, and `forbid` cannot be lifted by an `expect`. The
+  `unsafe` block is confined to a helper at the bottom of `src/app.rs` with an
+  `#[expect(unsafe_code, reason = ...)]`.
+- Tests that only need the public API moved to `tests/canvas.rs` and
+  `tests/diff.rs`. The tests left in `src/diff.rs`, `src/git.rs`, and
+  `src/widget_legend.rs` reach for private items, so they stay where they are.
+- Imports follow the skill's full-path rule: dependency items are named as
+  `tuinix::Size` rather than imported, and `src/main.rs` and `tests/` name the
+  library as `mamediff::…`. The `unicode_width` traits keep their `use`, which
+  the skill allows for traits.
+- The `authors` field left `Cargo.toml` as the step asked, in a commit of its
+  own after #32 merged.
+- The workflow actions are pinned to `actions/checkout` v7.0.1 and
+  `rust-lang/crates-io-auth-action` v1.0.6.
+
+`cargo package --list` shows `mamediff.gif`, `backlog/`, and `.github/` are all
+absent from the package.
