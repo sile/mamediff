@@ -155,17 +155,6 @@ fn scrolling_past_the_cursor_puts_it_back_on_the_edge_row() {
 }
 
 #[test]
-fn the_wheel_scroll_is_listed_in_the_legend() {
-    let repo = tall_repo("wheel_legend");
-    let mut app = e2e::MamediffHarness::open(&repo, &[]);
-
-    app.wait_for_text("(wheel)");
-
-    let status = app.quit();
-    assert!(status.success(), "mamediff exited with {status:?}");
-}
-
-#[test]
 fn a_click_changes_nothing_and_still_quits() {
     let repo = tall_repo("wheel_click");
     let mut app = e2e::MamediffHarness::open(&repo, &[]);

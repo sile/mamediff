@@ -108,7 +108,7 @@ fn the_legend_stays_whole_after_scrolling() {
         app.screen_text()
     );
     assert!(
-        rows.iter().any(|r| r.contains("(wheel)")),
+        rows.iter().any(|r| r.contains("(D)iscard")),
         "the last label should still be drawn after scrolling:\n{}",
         app.screen_text()
     );

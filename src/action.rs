@@ -45,9 +45,8 @@ impl Action {
             Self::Recenter => tree.cursor_row() != 0,
             Self::MoveUp => tree.can_cursor_up(),
             Self::MoveDown => tree.can_cursor_down(),
-            // The size is the placeholder the legend and the tree share:
-            // only the row count is read, and a tree taller than no rows is
-            // any tree with rows to move through.
+            // The step is the notch's own and is not read here: a tree with
+            // rows to move through is one the wheel has something to scroll.
             Self::Scroll { .. } => tree.rows() > 1,
             Self::MoveLeft => tree.can_cursor_left(),
             Self::MoveRight => tree.can_cursor_right(),
@@ -94,22 +93,7 @@ const fn ctrl(ch: char) -> tuinix::KeyInput {
     }
 }
 
-/// The row of the legend that says the wheel scrolls.
-///
-/// The wheel is a `match` arm in the app's input handling, not a key, so it has
-/// no triggers: no key press resolves to it, and [`resolve`] never answers with
-/// it. Its step is the one a notch carries, and is read from the mouse event
-/// rather than from here.
-pub const WHEEL: Binding = Binding {
-    label: Some("(wheel) scroll"),
-    triggers: &[],
-    action: Action::Scroll { step: 0 },
-};
-
 /// Every binding the application knows, in the order the legend lists them.
-///
-/// The wheel is listed separately, as [`WHEEL`], so the legend can put it
-/// where its `scroll` action applies rather than among the keys.
 pub const BINDINGS: &[Binding] = &[
     Binding {
         label: Some("(q)uit [ESC,C-c]"),

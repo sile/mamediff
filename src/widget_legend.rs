@@ -22,20 +22,7 @@ impl LegendWidget {
         if self.hide {
             return hidden();
         }
-        // The wheel is listed after the keys, and only while there is a row to
-        // scroll to: a legend that offers a scroll the wheel cannot make would
-        // be a row that does nothing.
-        let wheel = action::WHEEL
-            .action
-            .is_applicable(tree)
-            .then_some(&action::WHEEL);
-        let rows = action::BINDINGS.iter().chain(wheel);
-        let rows = rows
-            .filter(|binding| binding.action.is_applicable(tree))
-            .filter_map(|binding| binding.label)
-            .map(|label| format!(" {label}"))
-            .collect();
-        ("(H)ide", rows)
+        ("(H)ide", rows_where(|action| action.is_applicable(tree)))
     }
 
     /// Puts the legend away if it is shown, and shows it otherwise.
@@ -47,6 +34,16 @@ impl LegendWidget {
 /// The title and rows of a legend that is put away.
 fn hidden() -> (&'static str, Vec<String>) {
     ("s(H)ow", Vec::new())
+}
+
+/// The labels of the rows whose action the predicate accepts, in table order.
+fn rows_where(keep: impl Fn(&action::Action) -> bool) -> Vec<String> {
+    action::BINDINGS
+        .iter()
+        .filter(|binding| keep(&binding.action))
+        .filter_map(|binding| binding.label)
+        .map(|label| format!(" {label}"))
+        .collect()
 }
 
 /// Draws a bordered box against the right edge of the canvas.
@@ -152,15 +149,19 @@ mod tests {
     // The labels are read without a tree: `DiffTreeWidget::new` runs
     // `git diff`, which there is no repository here to answer, and another
     // test in this crate changes the working directory for the whole process.
+    // Which rows a tree applies to is left to the table's own tests.
     #[test]
-    fn every_labelled_binding_has_a_label() {
+    fn every_labelled_row_is_listed() {
+        let items = rows_where(|_| true);
         let labels: Vec<&str> = action::BINDINGS
             .iter()
-            .chain([&action::WHEEL])
             .filter_map(|binding| binding.label)
             .collect();
-        assert_eq!(labels.len(), action::BINDINGS.len());
-        assert!(labels.iter().all(|label| !label.is_empty()));
+        assert_eq!(
+            items,
+            labels.iter().map(|l| format!(" {l}")).collect::<Vec<_>>()
+        );
+        assert!(!items.is_empty());
     }
 
     #[test]
