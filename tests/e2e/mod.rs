@@ -5,6 +5,15 @@
 //! session's input queue and the rendered grid is read back from the emulator,
 //! so the tests see the same bytes a real terminal would send and the same grid
 //! a real terminal would show.
+//!
+//! Mouse input goes through the session's `Input::Mouse`, so the bytes mamediff
+//! reads are the ones termnix encodes from the modes the child asked for. That
+//! is the path a developer runs, and it is the path that catches an encoder and
+//! a decoder that disagree.
+
+// Each test binary includes this module and uses the part of it that its own
+// tests need, so the rest is dead code in that binary alone.
+#![allow(dead_code)]
 
 use std::{
     path::{Path, PathBuf},
@@ -69,9 +78,13 @@ impl MamediffHarness {
     /// Pumps until the first frame has been painted.
     ///
     /// Readiness is the unstaged-changes row, which every frame draws whatever
-    /// the legend is set to.
+    /// the legend is set to, and the wheel-enabled terminal only answers once
+    /// the event loop is running and the mouse mode has been written, so a
+    /// test can send a wheel report as soon as this returns.
     pub fn wait_until_ready(&mut self) {
-        self.wait_until("the first frame", |h| h.screen_contains("Unstaged changes"));
+        self.wait_until("the first frame", |h| {
+            h.screen_contains("Unstaged changes") && mouse_reporting_on(h)
+        });
     }
 
     /// Sends a plain character key with no modifiers.
@@ -83,6 +96,54 @@ impl MamediffHarness {
         self.session
             .enqueue_input(termnix::Input::Key(event))
             .expect("failed to enqueue a key event");
+    }
+
+    /// Sends one wheel notch up, at the top-left cell.
+    pub fn scroll_up(&mut self) {
+        self.send_wheel(termnix::MouseButton::WheelUp);
+    }
+
+    /// Sends one wheel notch down, at the top-left cell.
+    pub fn scroll_down(&mut self) {
+        self.send_wheel(termnix::MouseButton::WheelDown);
+    }
+
+    /// Sends a left press at `row`/`col`.
+    pub fn click(&mut self, row: u16, col: u16) {
+        self.send_mouse(
+            termnix::MouseEventKind::Press(termnix::MouseButton::Left),
+            row,
+            col,
+        );
+    }
+
+    fn send_wheel(&mut self, button: termnix::MouseButton) {
+        self.send_mouse(termnix::MouseEventKind::Press(button), 0, 0);
+    }
+
+    /// Enqueues one mouse event at `row`/`col`.
+    ///
+    /// A real terminal only sends a report once the child has asked for them,
+    /// and termnix's emulator turns a report into bytes only while it has seen
+    /// the request, so this waits for the mode before enqueuing rather than
+    /// letting the event vanish silently. It then waits for the write queue to
+    /// drain: the next step of a test is usually to wait for the frame the
+    /// event causes, and an event still in the harness's queue is not one
+    /// mamediff has read yet.
+    fn send_mouse(&mut self, kind: termnix::MouseEventKind, row: u16, col: u16) {
+        self.wait_until("mouse reporting to be on", mouse_reporting_on);
+        let event = termnix::MouseEvent {
+            kind,
+            position: termnix::Position { row, col },
+            modifiers: termnix::Modifiers::new(),
+        };
+        self.session
+            .enqueue_input(termnix::Input::Mouse(event))
+            .expect("failed to enqueue a mouse event");
+        while self.session.write_queue_len() > 0 {
+            self.pump();
+            self.poll_once(Instant::now() + Duration::from_millis(10));
+        }
     }
 
     /// Reads the visible grid back as one trimmed string per row.
@@ -122,6 +183,19 @@ impl MamediffHarness {
     /// The whole visible screen as one string.
     pub fn screen_text(&self) -> String {
         self.visible_rows().join("\n")
+    }
+
+    /// Pumps the session for `duration`, whether or not anything changes.
+    ///
+    /// A test that asserts something did *not* happen has nothing to wait for,
+    /// so it waits this long instead: long enough for a frame the child did
+    /// paint to have reached the emulator.
+    pub fn settle(&mut self, duration: Duration) {
+        let deadline = Instant::now() + duration;
+        while Instant::now() < deadline {
+            self.pump();
+            self.poll_once(deadline);
+        }
     }
 
     /// Pumps the session until `pred` holds, or panics after `WAIT_TIMEOUT`.
@@ -240,6 +314,11 @@ impl Drop for MamediffHarness {
     }
 }
 
+/// Whether mamediff has asked the terminal to report the mouse.
+fn mouse_reporting_on(h: &MamediffHarness) -> bool {
+    h.session.terminal_state().modes().mouse.is_active()
+}
+
 /// Renders one row of cells as a string, dropping wide-character padding.
 fn line_text(cells: &[termnix::Cell]) -> String {
     let mut line = String::new();
@@ -268,9 +347,12 @@ fn poll_timeout_ms(deadline: Instant) -> libc::c_int {
     libc::c_int::try_from(ms).unwrap_or(libc::c_int::MAX).max(0)
 }
 
-/// Creates a Git repository in `dir` with one committed file and one unstaged
-/// change to it, then returns `dir`.
-pub fn repo_with_an_unstaged_change(name: &str) -> PathBuf {
+/// Creates a Git repository with `files` files, each `lines` lines long and
+/// each with one appended line left unstaged, then returns `dir`.
+///
+/// The files are named `f01.txt`, `f02.txt`, ... so that a test can tell which
+/// file a row belongs to by its name.
+pub fn repo_with_many_unstaged_changes(name: &str, files: usize, lines: usize) -> PathBuf {
     let dir = scratch_dir(name);
     let run = |args: &[&str]| {
         let status = Command::new("git")
@@ -282,9 +364,48 @@ pub fn repo_with_an_unstaged_change(name: &str) -> PathBuf {
         assert!(status.success(), "git {args:?} failed");
     };
     run(&["init", "-q"]);
-    std::fs::write(dir.join("a.txt"), "hi\n").expect("write a.txt");
-    run(&["add", "a.txt"]);
+    for i in 1..=files {
+        let text: String = (1..=lines).map(|n| format!("f{i:02} line{n}\n")).collect();
+        std::fs::write(dir.join(format!("f{i:02}.txt")), text).expect("write a file");
+    }
+    run(&["add", "."]);
     run(&["commit", "-qm", "init"]);
-    std::fs::write(dir.join("a.txt"), "hi\nbye\n").expect("append to a.txt");
+    for i in 1..=files {
+        let path = dir.join(format!("f{i:02}.txt"));
+        let mut text = std::fs::read_to_string(&path).expect("read a file");
+        text.push_str(&format!("f{i:02} appended\n"));
+        std::fs::write(&path, text).expect("append to a file");
+    }
+    dir
+}
+
+/// Creates a Git repository in `dir` with one committed file and one unstaged
+/// change to it, then returns `dir`.
+pub fn repo_with_an_unstaged_change(name: &str) -> PathBuf {
+    let dir = scratch_dir(name);
+    let status = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&dir)
+        .status()
+        .expect("run git init");
+    assert!(status.success(), "git init failed");
+
+    std::fs::write(dir.join("a.txt"), "one\ntwo\n").expect("write a file");
+    let status = Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+        .args(["add", "a.txt"])
+        .current_dir(&dir)
+        .status()
+        .expect("run git add");
+    assert!(status.success(), "git add failed");
+    let status = Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+        .args(["commit", "-qm", "init"])
+        .current_dir(&dir)
+        .status()
+        .expect("run git commit");
+    assert!(status.success(), "git commit failed");
+
+    std::fs::write(dir.join("a.txt"), "one\ntwo\nthree\n").expect("write a file");
     dir
 }
