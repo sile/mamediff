@@ -1,7 +1,5 @@
 use std::{path::PathBuf, process::Command};
 
-use mamediff::error::Error;
-
 /// A fresh directory made by `mktemp -d`.
 ///
 /// mamediff is Unix-only, so shelling out to `mktemp` is enough to get a
@@ -27,7 +25,7 @@ fn failed_command_names_the_command_and_its_stderr() {
         .expect("`git` is needed to run this test");
     assert!(!output.status.success());
 
-    let error = Error::execute("git", &["nonsense-subcommand"], None, &output);
+    let error = mamediff::error::Error::execute("git", &["nonsense-subcommand"], None, &output);
     let message = error.to_string();
     assert!(
         message.starts_with("Failed to execute `$ git nonsense-subcommand`:\n"),
@@ -46,7 +44,8 @@ fn input_is_named_as_a_cat_pipe_and_dumped_on_request() {
         .args(["nonsense-subcommand"])
         .output()
         .expect("`git` is needed to run this test");
-    let error = Error::execute("git", &["apply", "--cached"], Some("patch"), &output);
+    let error =
+        mamediff::error::Error::execute("git", &["apply", "--cached"], Some("patch"), &output);
 
     let message = error.to_string();
     assert!(
@@ -59,7 +58,7 @@ fn input_is_named_as_a_cat_pipe_and_dumped_on_request() {
     // so that the failure can be reproduced by hand. The input outlives the
     // message: it is only written when asked for, not on every failure.
     let dir = scratch_dir();
-    Error::dump_input(&dir, "patch");
+    mamediff::error::Error::dump_input(&dir, "patch");
     assert_eq!(
         std::fs::read_to_string(dir.join(".mamediff.error.input"))
             .expect("the input should have been dumped"),
@@ -71,7 +70,7 @@ fn input_is_named_as_a_cat_pipe_and_dumped_on_request() {
 #[test]
 fn a_plain_message_is_shown_as_it_is() {
     assert_eq!(
-        Error::new("unexpected diff line: x").to_string(),
+        mamediff::error::Error::new("unexpected diff line: x").to_string(),
         "unexpected diff line: x"
     );
 }

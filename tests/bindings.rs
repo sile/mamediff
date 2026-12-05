@@ -1,11 +1,9 @@
-use mamediff::action::{Action, BINDINGS, resolve};
-
 #[test]
 fn every_trigger_resolves_to_its_own_row() {
-    for (index, binding) in BINDINGS.iter().enumerate() {
+    for (index, binding) in mamediff::action::BINDINGS.iter().enumerate() {
         for trigger in binding.triggers {
             assert_eq!(
-                resolve(*trigger),
+                mamediff::action::resolve(*trigger),
                 Some(index),
                 "{trigger:?} should resolve to row {index}"
             );
@@ -15,9 +13,9 @@ fn every_trigger_resolves_to_its_own_row() {
 
 #[test]
 fn no_trigger_is_bound_twice() {
-    for (index, binding) in BINDINGS.iter().enumerate() {
+    for (index, binding) in mamediff::action::BINDINGS.iter().enumerate() {
         for trigger in binding.triggers {
-            let earlier = BINDINGS[..index]
+            let earlier = mamediff::action::BINDINGS[..index]
                 .iter()
                 .any(|b| b.triggers.contains(trigger));
             assert!(!earlier, "{trigger:?} is bound more than once");
@@ -27,9 +25,9 @@ fn no_trigger_is_bound_twice() {
 
 #[test]
 fn only_the_legend_toggle_has_no_label() {
-    for binding in BINDINGS {
+    for binding in mamediff::action::BINDINGS {
         let labelled = binding.label.is_some();
-        let toggle = matches!(binding.action, Action::ToggleLegend);
+        let toggle = matches!(binding.action, mamediff::action::Action::ToggleLegend);
         assert_eq!(labelled, !toggle, "{:?} label", binding.action);
     }
 }

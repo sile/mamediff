@@ -1,25 +1,24 @@
 use std::ops::Range;
 
-use tuinix::{Frame, Position, Size, Style};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 /// A cell buffer that knows which of its rows correspond to which terminal
 /// row, so that a widget can be drawn at an offset without clipping itself.
 #[derive(Debug)]
 pub struct Canvas {
-    frame: Frame,
+    frame: tuinix::Frame,
     frame_row_offset: usize,
-    cursor: Position,
+    cursor: tuinix::Position,
 }
 
 impl Canvas {
     /// Creates a canvas for a terminal row range starting at
     /// `frame_row_offset` and holding `frame_size` cells.
-    pub fn new(frame_row_offset: usize, frame_size: Size) -> Self {
+    pub fn new(frame_row_offset: usize, frame_size: tuinix::Size) -> Self {
         Self {
-            frame: Frame::new(frame_size),
+            frame: tuinix::Frame::new(frame_size),
             frame_row_offset,
-            cursor: Position::ORIGIN,
+            cursor: tuinix::Position::ORIGIN,
         }
     }
 
@@ -32,12 +31,12 @@ impl Canvas {
     }
 
     /// The size of the buffer this canvas draws into.
-    pub fn frame_size(&self) -> Size {
+    pub fn frame_size(&self) -> tuinix::Size {
         self.frame.size()
     }
 
     /// The rendered frame, ready to be written to the terminal.
-    pub fn frame(&self) -> &Frame {
+    pub fn frame(&self) -> &tuinix::Frame {
         &self.frame
     }
 
@@ -47,12 +46,12 @@ impl Canvas {
     }
 
     /// The position the drawing methods write to next.
-    pub fn cursor(&self) -> Position {
+    pub fn cursor(&self) -> tuinix::Position {
         self.cursor
     }
 
     /// Moves the drawing cursor to `position`.
-    pub fn set_cursor(&mut self, position: Position) {
+    pub fn set_cursor(&mut self, position: tuinix::Position) {
         self.cursor = position;
     }
 
@@ -76,13 +75,13 @@ impl Canvas {
     }
 
     /// Draws `token` at `position` without moving the drawing cursor.
-    pub fn draw_at(&mut self, position: Position, token: Token) {
+    pub fn draw_at(&mut self, position: tuinix::Position, token: Token) {
         if !self.frame_row_range().contains(&position.row) {
             return;
         }
 
         let row = position.row - self.frame_row_offset;
-        let mut at = Position {
+        let mut at = tuinix::Position {
             row,
             col: position.col,
         };
@@ -95,13 +94,13 @@ impl Canvas {
     }
 
     /// Puts `c` at `position` in the frame, ignoring rows outside the frame.
-    pub fn put_char(&mut self, position: Position, c: tuinix::Char) -> Position {
+    pub fn put_char(&mut self, position: tuinix::Position, c: tuinix::Char) -> tuinix::Position {
         if !self.frame_row_range().contains(&position.row) {
             return position.advance(c.width());
         }
         let row = position.row - self.frame_row_offset;
         self.frame.put_char(
-            Position {
+            tuinix::Position {
                 row,
                 col: position.col,
             },
@@ -128,13 +127,13 @@ pub fn str_cols(s: &str) -> usize {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Token {
     text: String,
-    style: Style,
+    style: tuinix::Style,
 }
 
 impl Token {
     /// Creates a token in the default style.
     pub fn new(text: impl Into<String>) -> Self {
-        Self::with_style(text, Style::new())
+        Self::with_style(text, tuinix::Style::new())
     }
 
     /// The text this token draws.
@@ -143,13 +142,13 @@ impl Token {
     }
 
     /// The style this token draws with.
-    pub fn style(&self) -> Style {
+    pub fn style(&self) -> tuinix::Style {
         self.style
     }
 
     /// Creates a token in `style`, escaping control characters so that they
     /// are shown rather than executed by the terminal.
-    pub fn with_style(text: impl Into<String>, style: Style) -> Self {
+    pub fn with_style(text: impl Into<String>, style: tuinix::Style) -> Self {
         let mut text = text.into();
         if text.chars().any(|c| c.is_control()) {
             let mut escaped_text = String::new();

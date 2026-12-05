@@ -1,5 +1,3 @@
-use tuinix::{KeyCode, KeyInput};
-
 use crate::widget_diff_tree::DiffTreeWidget;
 
 /// Something the user can ask the application to do with a key press.
@@ -65,24 +63,24 @@ pub struct Binding {
     /// that the legend does not list.
     pub label: Option<&'static str>,
     /// The key presses that resolve to this row.
-    pub triggers: &'static [KeyInput],
+    pub triggers: &'static [tuinix::KeyInput],
     /// What the row does when one of its triggers is pressed.
     pub action: Action,
 }
 
-const fn key(code: KeyCode) -> KeyInput {
-    KeyInput {
+const fn key(code: tuinix::KeyCode) -> tuinix::KeyInput {
+    tuinix::KeyInput {
         ctrl: false,
         alt: false,
         code,
     }
 }
 
-const fn ctrl(ch: char) -> KeyInput {
-    KeyInput {
+const fn ctrl(ch: char) -> tuinix::KeyInput {
+    tuinix::KeyInput {
         ctrl: true,
         alt: false,
-        code: KeyCode::Char(ch),
+        code: tuinix::KeyCode::Char(ch),
     }
 }
 
@@ -90,57 +88,77 @@ const fn ctrl(ch: char) -> KeyInput {
 pub const BINDINGS: &[Binding] = &[
     Binding {
         label: Some("(q)uit [ESC,C-c]"),
-        triggers: &[key(KeyCode::Char('q')), key(KeyCode::Escape), ctrl('c')],
+        triggers: &[
+            key(tuinix::KeyCode::Char('q')),
+            key(tuinix::KeyCode::Escape),
+            ctrl('c'),
+        ],
         action: Action::Quit,
     },
     Binding {
         label: Some("(r)ecenter [C-l]"),
-        triggers: &[key(KeyCode::Char('r')), ctrl('l')],
+        triggers: &[key(tuinix::KeyCode::Char('r')), ctrl('l')],
         action: Action::Recenter,
     },
     Binding {
         label: Some("(↑)      [k,C-p]"),
-        triggers: &[key(KeyCode::Char('k')), ctrl('p'), key(KeyCode::Up)],
+        triggers: &[
+            key(tuinix::KeyCode::Char('k')),
+            ctrl('p'),
+            key(tuinix::KeyCode::Up),
+        ],
         action: Action::MoveUp,
     },
     Binding {
         label: Some("(↓)      [j,C-n]"),
-        triggers: &[key(KeyCode::Char('j')), ctrl('n'), key(KeyCode::Down)],
+        triggers: &[
+            key(tuinix::KeyCode::Char('j')),
+            ctrl('n'),
+            key(tuinix::KeyCode::Down),
+        ],
         action: Action::MoveDown,
     },
     Binding {
         label: Some("(←)      [h,C-b]"),
-        triggers: &[key(KeyCode::Char('h')), ctrl('b'), key(KeyCode::Left)],
+        triggers: &[
+            key(tuinix::KeyCode::Char('h')),
+            ctrl('b'),
+            key(tuinix::KeyCode::Left),
+        ],
         action: Action::MoveLeft,
     },
     Binding {
         label: Some("(→)      [l,C-f]"),
-        triggers: &[key(KeyCode::Char('l')), ctrl('f'), key(KeyCode::Right)],
+        triggers: &[
+            key(tuinix::KeyCode::Char('l')),
+            ctrl('f'),
+            key(tuinix::KeyCode::Right),
+        ],
         action: Action::MoveRight,
     },
     Binding {
         label: Some("(t)oggle   [TAB]"),
-        triggers: &[key(KeyCode::Char('t')), key(KeyCode::Tab)],
+        triggers: &[key(tuinix::KeyCode::Char('t')), key(tuinix::KeyCode::Tab)],
         action: Action::ToggleExpand,
     },
     Binding {
         label: Some("(s)tage         "),
-        triggers: &[key(KeyCode::Char('s'))],
+        triggers: &[key(tuinix::KeyCode::Char('s'))],
         action: Action::Stage,
     },
     Binding {
         label: Some("(D)iscard       "),
-        triggers: &[key(KeyCode::Char('D'))],
+        triggers: &[key(tuinix::KeyCode::Char('D'))],
         action: Action::Discard,
     },
     Binding {
         label: Some("(u)nstage       "),
-        triggers: &[key(KeyCode::Char('u'))],
+        triggers: &[key(tuinix::KeyCode::Char('u'))],
         action: Action::Unstage,
     },
     Binding {
         label: None,
-        triggers: &[key(KeyCode::Char('H'))],
+        triggers: &[key(tuinix::KeyCode::Char('H'))],
         action: Action::ToggleLegend,
     },
 ];
@@ -149,7 +167,7 @@ pub const BINDINGS: &[Binding] = &[
 ///
 /// The first matching row wins, which is also the order the legend lists
 /// them in.
-pub fn resolve(input: KeyInput) -> Option<usize> {
+pub fn resolve(input: tuinix::KeyInput) -> Option<usize> {
     BINDINGS
         .iter()
         .position(|binding| binding.triggers.contains(&input))

@@ -1,7 +1,5 @@
 use std::cmp::Ordering;
 
-use tuinix::{Size, Style};
-
 use crate::{
     canvas::{Canvas, Token},
     diff::{ChunkDiff, ContentDiff, Diff, FileDiff, LineDiff},
@@ -21,7 +19,7 @@ pub struct DiffTreeWidget {
 impl DiffTreeWidget {
     /// Loads the diffs of the repository and opens as many nodes as fit in a
     /// terminal of size `terminal_size` rows.
-    pub fn new(terminal_size: Size) -> Result<Self> {
+    pub fn new(terminal_size: tuinix::Size) -> Result<Self> {
         let mut this = Self {
             unstaged_diff: PhasedDiff {
                 phase: DiffPhase::Unstaged,
@@ -185,7 +183,7 @@ impl DiffTreeWidget {
         Ok(true)
     }
 
-    fn expand_if_possible(&mut self, terminal_size: Size) -> Result<()> {
+    fn expand_if_possible(&mut self, terminal_size: tuinix::Size) -> Result<()> {
         if !self.cursor_right()? {
             return Ok(());
         }
@@ -651,7 +649,7 @@ impl DiffTreeNodeContent for PhasedDiff {
     fn head_line_tokens(&self) -> impl Iterator<Item = Token> {
         std::iter::once(Token::with_style(
             format!("{:?} changes ({} files)", self.phase, self.diff.files.len()),
-            Style::new().bold(),
+            tuinix::Style::new().bold(),
         ))
     }
 
@@ -668,7 +666,10 @@ impl DiffTreeNodeContent for FileDiff {
     type Child = ChunkDiff;
 
     fn head_line_tokens(&self) -> impl Iterator<Item = Token> {
-        let path = Token::with_style(self.path().display().to_string(), Style::new().underline());
+        let path = Token::with_style(
+            self.path().display().to_string(),
+            tuinix::Style::new().underline(),
+        );
         let tokens = match self {
             FileDiff::Update {
                 old_mode, new_mode, ..
@@ -704,8 +705,10 @@ impl DiffTreeNodeContent for FileDiff {
             FileDiff::Rename {
                 old_path, content, ..
             } => {
-                let old_path =
-                    Token::with_style(old_path.display().to_string(), Style::new().underline());
+                let old_path = Token::with_style(
+                    old_path.display().to_string(),
+                    tuinix::Style::new().underline(),
+                );
 
                 let summary = if content.is_some() {
                     Token::new(format!(
@@ -779,7 +782,7 @@ impl DiffTreeNodeContent for LineDiff {
     type Child = Self;
 
     fn head_line_tokens(&self) -> impl Iterator<Item = Token> {
-        let style = Style::new();
+        let style = tuinix::Style::new();
         let style = match self {
             LineDiff::Old(_) => style.dim(),
             LineDiff::New(_) => style.bold(),

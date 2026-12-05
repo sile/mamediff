@@ -1,7 +1,5 @@
 use std::io::{Read, Write};
 
-use tuinix::{Frame, Input, InputDecoder, TerminalDriver};
-
 use crate::{
     action::{self, Action},
     canvas::Canvas,
@@ -13,9 +11,9 @@ use crate::{
 /// The running application: the terminal it drives and the state it draws.
 #[derive(Debug)]
 pub struct App {
-    terminal: TerminalDriver,
-    input: InputDecoder,
-    prev_frame: Option<Frame>,
+    terminal: tuinix::TerminalDriver,
+    input: tuinix::InputDecoder,
+    prev_frame: Option<tuinix::Frame>,
     exit: bool,
     frame_row_start: usize,
     tree: DiffTreeWidget,
@@ -26,11 +24,11 @@ impl App {
     /// Opens the terminal and loads the diffs of the repository in the current
     /// directory. `hide_legend` starts the legend hidden.
     pub fn new(hide_legend: bool) -> Result<Self> {
-        let terminal = TerminalDriver::new()?;
+        let terminal = tuinix::TerminalDriver::new()?;
         let tree = DiffTreeWidget::new(terminal.size())?;
         Ok(Self {
             terminal,
-            input: InputDecoder::new(),
+            input: tuinix::InputDecoder::new(),
             prev_frame: None,
             exit: false,
             frame_row_start: 0,
@@ -119,9 +117,9 @@ impl App {
         self.render()
     }
 
-    fn handle_input(&mut self, input: Input) -> Result<()> {
+    fn handle_input(&mut self, input: tuinix::Input) -> Result<()> {
         match input {
-            Input::Key(input) => {
+            tuinix::Input::Key(input) => {
                 let Some(index) = action::resolve(input) else {
                     return Ok(());
                 };

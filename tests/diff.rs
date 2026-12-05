@@ -2,17 +2,14 @@
 
 use std::str::FromStr;
 
-use mamediff::diff::{Diff, FileDiff};
-use mamediff::error::Result;
-
 #[test]
-fn chunks() -> Result<()> {
+fn chunks() -> mamediff::error::Result<()> {
     let text = r#"diff --git a/src/git.rs b/src/git.rs
 index e3bdb24..dd04db5 100644
 --- a/src/git.rs
 +++ b/src/git.rs
 @@ -91,7 +91,7 @@ impl FromStr for LineDiff {
-     fn from_str(s: &str) -> Result<Self, Self::Err> {
+     fn from_str(s: &str) -> mamediff::error::Result<Self, Self::Err> {
          match s.chars().next() {
              Some('-') => Ok(Self::Old(s[1..].to_owned())),
 -            Some('+') => Ok(Self::New(s[1..].to_owned())),
@@ -21,9 +18,12 @@ index e3bdb24..dd04db5 100644
              _ => Err(Error::new(format!("Unexpected diff line: {s}"))),
          }"#;
 
-    let diff = Diff::from_str(text)?;
+    let diff = mamediff::diff::Diff::from_str(text)?;
     assert_eq!(diff.files.len(), 1);
-    assert!(matches!(diff.files[0], FileDiff::Update { .. }));
+    assert!(matches!(
+        diff.files[0],
+        mamediff::diff::FileDiff::Update { .. }
+    ));
 
     let text = r#"diff --git a/Cargo.toml b/C.toml
 similarity index 100%
@@ -51,13 +51,28 @@ index 0000000..c2bf1c3
 @@ -0,0 +1 @@
 +pub mod git;"#;
 
-    let diff = Diff::from_str(text)?;
+    let diff = mamediff::diff::Diff::from_str(text)?;
     assert_eq!(diff.files.len(), 5);
-    assert!(matches!(diff.files[0], FileDiff::Rename { .. }));
-    assert!(matches!(diff.files[1], FileDiff::Chmod { .. }));
-    assert!(matches!(diff.files[2], FileDiff::Delete { .. }));
-    assert!(matches!(diff.files[3], FileDiff::New { .. }));
-    assert!(matches!(diff.files[4], FileDiff::New { .. }));
+    assert!(matches!(
+        diff.files[0],
+        mamediff::diff::FileDiff::Rename { .. }
+    ));
+    assert!(matches!(
+        diff.files[1],
+        mamediff::diff::FileDiff::Chmod { .. }
+    ));
+    assert!(matches!(
+        diff.files[2],
+        mamediff::diff::FileDiff::Delete { .. }
+    ));
+    assert!(matches!(
+        diff.files[3],
+        mamediff::diff::FileDiff::New { .. }
+    ));
+    assert!(matches!(
+        diff.files[4],
+        mamediff::diff::FileDiff::New { .. }
+    ));
 
     let text = r#"diff --git a/Cargo.lock b/Cargo.lock
 old mode 100755
@@ -74,26 +89,35 @@ index 1961029..12ecda3
   "anstyle-query",
   "anstyle-wincon","#;
 
-    let diff = Diff::from_str(text)?;
+    let diff = mamediff::diff::Diff::from_str(text)?;
     assert_eq!(diff.files.len(), 1);
-    assert!(matches!(diff.files[0], FileDiff::Update { .. }));
+    assert!(matches!(
+        diff.files[0],
+        mamediff::diff::FileDiff::Update { .. }
+    ));
 
     let text = r#"diff --git a/ls b/ls
 new file mode 100755
 index 0000000..baec60b
 Binary files /dev/null and b/ls differ"#;
 
-    let diff = Diff::from_str(text)?;
+    let diff = mamediff::diff::Diff::from_str(text)?;
     assert_eq!(diff.files.len(), 1);
-    assert!(matches!(diff.files[0], FileDiff::New { .. }));
+    assert!(matches!(
+        diff.files[0],
+        mamediff::diff::FileDiff::New { .. }
+    ));
 
     let text = r#"diff --git a/ls b/ls
 index baec60b..a53cdf4 100755
 Binary files a/ls and b/ls differ"#;
 
-    let diff = Diff::from_str(text)?;
+    let diff = mamediff::diff::Diff::from_str(text)?;
     assert_eq!(diff.files.len(), 1);
-    assert!(matches!(diff.files[0], FileDiff::Update { .. }));
+    assert!(matches!(
+        diff.files[0],
+        mamediff::diff::FileDiff::Update { .. }
+    ));
 
     let text = r#"diff --git a/src/.#diff.rs b/src/.#diff.rs
 new file mode 120000
@@ -104,9 +128,12 @@ index 0000000..684e22a
 +u0_a327@localhost.11073
 \ No newline at end of file"#;
 
-    let diff = Diff::from_str(text)?;
+    let diff = mamediff::diff::Diff::from_str(text)?;
     assert_eq!(diff.files.len(), 1);
-    assert!(matches!(diff.files[0], FileDiff::New { .. }));
+    assert!(matches!(
+        diff.files[0],
+        mamediff::diff::FileDiff::New { .. }
+    ));
 
     let text = r#"diff --git a/src/foo_file.rs b/src/foo.rs
 similarity index 96%
@@ -123,9 +150,12 @@ index d33f81c..fce276a 100644
      #[serde(default)]
      pub bar: bool,
      pub baz: bool,"#;
-    let diff = Diff::from_str(text)?;
+    let diff = mamediff::diff::Diff::from_str(text)?;
     assert_eq!(diff.files.len(), 1);
-    assert!(matches!(diff.files[0], FileDiff::Rename { .. }));
+    assert!(matches!(
+        diff.files[0],
+        mamediff::diff::FileDiff::Rename { .. }
+    ));
 
     let text = r#"diff --git a/ci.yml b/ci.yml
 index 315f0d6..04f0902 100644
@@ -144,9 +174,12 @@ index 315f0d6..04f0902 100644
 -      - run: cargo check --all
 \ No newline at end of file
 +      - run: cargo check --all"#;
-    let diff = Diff::from_str(text)?;
+    let diff = mamediff::diff::Diff::from_str(text)?;
     assert_eq!(diff.files.len(), 1);
-    assert!(matches!(diff.files[0], FileDiff::Update { .. }));
+    assert!(matches!(
+        diff.files[0],
+        mamediff::diff::FileDiff::Update { .. }
+    ));
 
     Ok(())
 }
