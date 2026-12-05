@@ -8,6 +8,9 @@ use crate::{
     widget_legend::LegendWidget,
 };
 
+/// How many rows one wheel notch moves the view, the pager default.
+const SCROLL_STEP: isize = 3;
+
 /// The running application: the terminal it drives and the state it draws.
 #[derive(Debug)]
 pub struct App {
@@ -24,7 +27,10 @@ impl App {
     /// Opens the terminal and loads the diffs of the repository in the current
     /// directory. `hide_legend` starts the legend hidden.
     pub fn new(hide_legend: bool) -> Result<Self> {
-        let terminal = tuinix::TerminalDriver::new()?;
+        let mut terminal = tuinix::TerminalDriver::new()?;
+        // A terminal that will not report the mouse is still a terminal the
+        // diff can be read in, so a refusal only takes the wheel away.
+        let _ = terminal.enable_mouse_reporting();
         let tree = DiffTreeWidget::new(terminal.size())?;
         Ok(Self {
             terminal,
@@ -127,6 +133,22 @@ impl App {
                 self.handle_action(action)?;
                 self.render()
             }
+            // The wheel is a match arm and not a binding: a wheel is not a key,
+            // and the binding table is a table of keys. A report the decoder
+            // read as a wheel is the only mouse input mamediff reads, so a
+            // press, a release, a drag, or a bare move draws nothing.
+            tuinix::Input::Mouse(mouse) => {
+                match mouse.kind {
+                    tuinix::MouseInputKind::ScrollUp => {
+                        self.handle_action(Action::Scroll { step: -SCROLL_STEP })?
+                    }
+                    tuinix::MouseInputKind::ScrollDown => {
+                        self.handle_action(Action::Scroll { step: SCROLL_STEP })?
+                    }
+                    _ => return Ok(()),
+                }
+                self.render()
+            }
             _ => Ok(()),
         }
     }
@@ -138,6 +160,9 @@ impl App {
             }
             Action::Recenter => {
                 self.recenter();
+            }
+            Action::Scroll { step } => {
+                self.scroll(step);
             }
             Action::MoveUp => {
                 if self.tree.cursor_up()? {
@@ -184,6 +209,52 @@ impl App {
         Ok(())
     }
 
+    /// Moves the view by `step` rows, negative towards the top.
+    ///
+    /// The cursor stays on its row while it stays inside the frame; a notch
+    /// that dragged it along would be a slow `j`. What the scroll may not do is
+    /// leave the cursor behind the frame, where the keys still reach it, so a
+    /// cursor the scroll pushed out is put back on the row of the edge it went
+    /// out through and walked up to the start of that row's level: the cursor
+    /// only crosses levels when the edge of the frame cuts a block open.
+    fn scroll(&mut self, step: isize) {
+        if self.terminal.size().is_empty() {
+            return;
+        }
+
+        let rows = self.tree.rows();
+        let frame_rows = self.terminal.size().rows;
+        self.frame_row_start = self
+            .frame_row_start
+            .saturating_add_signed(step)
+            .min(rows.saturating_sub(frame_rows));
+
+        let last_row = self.frame_row_start + frame_rows - 1;
+        let cursor_row = self.tree.cursor_row();
+        if cursor_row < self.frame_row_start {
+            self.tree.cursor_to_level_start(self.frame_row_start);
+        } else if cursor_row > last_row {
+            self.tree.cursor_to_level_start(last_row);
+        }
+
+        // The cursor may have been put on a row above the edge it was put back
+        // on, so the frame still has to hold it.
+        let cursor_row = self.tree.cursor_row();
+        if cursor_row < self.frame_row_start {
+            self.frame_row_start = cursor_row;
+        } else if cursor_row >= self.frame_row_start + frame_rows {
+            self.frame_row_start = cursor_row + 1 - frame_rows;
+        }
+    }
+
+    fn recenter(&mut self) {
+        self.frame_row_start = recenter(
+            self.frame_row_start,
+            self.tree.cursor_row(),
+            self.terminal.size(),
+        );
+    }
+
     fn scroll_if_need(&mut self) {
         let cursor_row = self.tree.cursor_row();
         let terminal_rows = self.terminal.size().rows;
@@ -193,24 +264,24 @@ impl App {
             self.frame_row_start = cursor_row.saturating_sub(terminal_rows / 2);
         }
     }
+}
 
-    fn recenter(&mut self) {
-        if self.terminal.size().is_empty() {
-            return;
-        }
+/// The view that puts `cursor_row` in the middle, the top, or the bottom of a
+/// frame `size` tall, in the order the `recenter` key cycles them.
+fn recenter(current: usize, cursor_row: usize, size: tuinix::Size) -> usize {
+    if size.is_empty() {
+        return current;
+    }
 
-        let current = self.frame_row_start;
-        let cursor_row = self.tree.cursor_row();
-        let top = cursor_row;
-        let bottom = cursor_row.saturating_sub(self.terminal.size().rows - 1);
-        let center = cursor_row.saturating_sub(self.terminal.size().rows / 2);
-        self.frame_row_start = if current != center && current != top {
-            center
-        } else if current == center {
-            top
-        } else {
-            bottom
-        };
+    let top = cursor_row;
+    let bottom = cursor_row.saturating_sub(size.rows - 1);
+    let center = cursor_row.saturating_sub(size.rows / 2);
+    if current != center && current != top {
+        center
+    } else if current == center {
+        top
+    } else {
+        bottom
     }
 }
 

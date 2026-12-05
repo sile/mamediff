@@ -142,7 +142,9 @@ impl DiffTreeWidget {
     /// The screen row of the cursor, counted from the first row of the tree.
     pub fn cursor_row(&self) -> usize {
         let root_node_offset = 1;
-        self.root_node.cursor_row(&self.cursor) - root_node_offset
+        self.root_node
+            .cursor_row(&self.cursor)
+            .saturating_sub(root_node_offset)
     }
 
     /// Opens the node at the cursor if it is closed, and closes it otherwise.
@@ -210,9 +212,34 @@ impl DiffTreeWidget {
         Ok(())
     }
 
-    fn rows(&self) -> usize {
+    /// The number of rows the tree draws.
+    pub fn rows(&self) -> usize {
         let root_node_offset = 1;
         self.root_node.rows() - root_node_offset
+    }
+
+    /// Moves the cursor to the row that starts `row`'s level.
+    ///
+    /// `row` is a tree row, as [`DiffTreeWidget::cursor_row`] reports them. The
+    /// cursor lands on the innermost node that starts at or before `row`, so a
+    /// row in the middle of a chunk answers with the chunk's first row; it is
+    /// the scroll that puts a cursor the frame cut off back on a level start.
+    /// A row the tree does not draw leaves the cursor where it was.
+    pub fn cursor_to_level_start(&mut self, row: usize) {
+        if row >= self.rows() {
+            return;
+        }
+        // `cursor_row` counts the same root row away that `rows` does, so a row
+        // looked up here is a row `cursor_row` can report back.
+        let root_node_offset = 1;
+        let cursor = self.root_node.level_start_at_row(row + root_node_offset);
+        if self.is_valid_cursor(&cursor) {
+            self.cursor = cursor;
+        }
+    }
+
+    fn is_valid_cursor(&self, cursor: &Cursor) -> bool {
+        self.root_node.is_valid_cursor(cursor)
     }
 
     /// Re-reads both diffs from `git` and rebuilds the tree, keeping the
@@ -455,6 +482,35 @@ impl DiffTreeNode {
 
     fn is_valid_cursor(&self, cursor: &Cursor) -> bool {
         self.get_node(cursor).is_ok()
+    }
+
+    /// The cursor of the first node that starts at row `row` counted from this
+    /// node's first row.
+    ///
+    /// It descends into the child whose span contains `row`, so a row in the
+    /// middle of a chunk answers with the chunk and a row in the middle of a
+    /// line answers with the line: the answer is always the innermost node that
+    /// starts at or before `row`. A row no child draws answers with this node;
+    /// a closed node draws no child rows at all, so every row answers with it.
+    fn level_start_at_row(&self, row: usize) -> Cursor {
+        let mut cursor = Cursor {
+            path: self.path.clone(),
+        };
+        // The node itself draws on row 0, so its children start one row down,
+        // the same offset [`DiffTreeNode::cursor_row`] adds above them.
+        let mut start = 1;
+        // A closed node draws nothing below its own row, so no child row
+        // exists to start; an open one draws every child, closed or not.
+        let children: &[_] = if self.expanded { &self.children } else { &[] };
+        for child in children {
+            let child_rows = child.rows();
+            if start <= row && row < start + child_rows {
+                cursor = child.level_start_at_row(row - start);
+                break;
+            }
+            start += child_rows;
+        }
+        cursor
     }
 
     fn toggle(&mut self, cursor: &Cursor) -> Result<()> {
@@ -916,4 +972,136 @@ enum DiffPhase {
 struct PhasedDiff {
     phase: DiffPhase,
     diff: Diff,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Builds a tree the shape of a real one without reading `git`.
+    ///
+    /// The root has the two phases; the unstaged phase has two files, and the
+    /// first has one chunk of three lines, opened as a chunk is.
+    ///
+    /// A phase and a file start closed, as `new_diff_node` and
+    /// `new_file_diff_node` make them.
+    fn tree() -> DiffTreeWidget {
+        let root_path = NodePath::root();
+        let unstaged_path = root_path.join(0);
+        let f1 = unstaged_path.join(0);
+        let f1_chunk = f1.join(0);
+        let mut chunk = DiffTreeNode::new_diff_node(f1_chunk.clone());
+        chunk.expanded = true;
+        chunk.children = (0..3)
+            .map(|i| DiffTreeNode::new_line_diff_node(f1_chunk.join(i)))
+            .collect();
+        let mut file = DiffTreeNode::new_diff_node(f1.clone());
+        // A chunk is open, as `new_chunk_diff_node` makes it.
+        file.children = vec![chunk];
+        let mut unstaged = DiffTreeNode::new_diff_node(unstaged_path.clone());
+        unstaged.children = vec![file, DiffTreeNode::new_diff_node(unstaged_path.join(1))];
+        let staged_path = root_path.join(1);
+        let mut staged = DiffTreeNode::new_diff_node(staged_path.clone());
+        staged.expanded = true;
+        staged.children = vec![DiffTreeNode::new_diff_node(staged_path.join(0))];
+        let mut root_node = DiffTreeNode::new_root_node();
+        root_node.children = vec![unstaged, staged];
+        DiffTreeWidget {
+            unstaged_diff: PhasedDiff {
+                phase: DiffPhase::Unstaged,
+                diff: Diff::default(),
+            },
+            staged_diff: PhasedDiff {
+                phase: DiffPhase::Staged,
+                diff: Diff::default(),
+            },
+            root_node,
+            cursor: Cursor::root().join(0),
+        }
+    }
+
+    /// Opens the unstaged side and its first file.
+    ///
+    /// The chunk inside the file is open, as [`DiffTreeNode::new_chunk_diff_node`]
+    /// leaves it, so rows are 0 the unstaged header, 1 the file, 2 the chunk,
+    /// 3..5 its three lines, 6 `f2`, 7 the staged header, 8 the staged file.
+    fn opened() -> DiffTreeWidget {
+        let mut tree = tree();
+        tree.root_node.children[0].expanded = true;
+        tree.root_node.children[0].children[0].expanded = true;
+        tree
+    }
+
+    fn path(tree: &DiffTreeWidget) -> Vec<usize> {
+        tree.cursor.path.0.clone()
+    }
+
+    #[test]
+    fn rows_cover_every_drawn_row() {
+        // The root draws nothing: the unstaged header, `f1`, its chunk, its
+        // three lines, `f2`, the staged header, the staged file.
+        assert_eq!(opened().rows(), 9);
+    }
+
+    #[test]
+    fn row_zero_is_the_header_and_the_first_file() {
+        // The root draws nothing, so the header is row 0; counting from 1 at
+        // the phase is how the file below it lands on row 1 rather than 0.
+        let mut tree = opened();
+        tree.cursor_to_level_start(0);
+        assert_eq!(path(&tree), [0, 0]);
+        tree.cursor_to_level_start(1);
+        assert_eq!(path(&tree), [0, 0, 0]);
+    }
+
+    #[test]
+    fn a_row_of_a_closed_file_belongs_to_that_file() {
+        let mut tree = opened();
+        tree.root_node.children[0].children[0].expanded = false;
+        // A closed file draws one row: `f1` is row 1 and `f2`, below it, row 2.
+        tree.cursor_to_level_start(2);
+        assert_eq!(path(&tree), [0, 0, 1]);
+        // And a row it would draw when open is still its own, because the
+        // closed file draws no child to start it.
+        tree.cursor_to_level_start(1);
+        assert_eq!(path(&tree), [0, 0, 0]);
+    }
+
+    #[test]
+    fn the_staged_side_is_reached_by_its_own_rows() {
+        let mut tree = opened();
+        // The first closed file draws one row, so with the first open it is the
+        // staged header that is row 3.
+        tree.root_node.children[0].children[0].expanded = false;
+        tree.cursor_to_level_start(3);
+        assert_eq!(path(&tree), [0, 1]);
+        tree.cursor_to_level_start(4);
+        assert_eq!(path(&tree), [0, 1, 0]);
+    }
+
+    #[test]
+    fn a_row_in_the_middle_of_a_chunk_lands_on_the_chunk() {
+        let mut tree = opened();
+        for (row, expected) in [
+            (1, &[0, 0, 0][..]),
+            (2, &[0, 0, 0, 0][..]),
+            // The first line starts at row 3 and draws one row, so row 4 is the
+            // second line: a line is a level start too, and the innermost one.
+            (4, &[0, 0, 0, 0, 1][..]),
+            (6, &[0, 0, 1][..]),
+        ] {
+            tree.cursor_to_level_start(row);
+            assert_eq!(path(&tree), expected, "row {row}");
+        }
+    }
+
+    #[test]
+    fn a_row_past_the_tree_leaves_the_cursor_where_it_was() {
+        // A row the tree does not draw has no level to start, so there is
+        // nothing to move the cursor to.
+        let mut tree = opened();
+        tree.cursor_to_level_start(6);
+        tree.cursor_to_level_start(tree.rows() + 10);
+        assert_eq!(path(&tree), [0, 0, 1], "the cursor should not have moved");
+    }
 }

@@ -6,7 +6,7 @@
 
 mod e2e;
 
-use e2e::repo_with_an_unstaged_change;
+use e2e::{repo_with_an_unstaged_change, repo_with_many_unstaged_changes};
 
 /// The width of the terminal the harness opens; the legend's right edge is
 /// pinned to it minus one column.
@@ -62,6 +62,62 @@ fn the_legend_is_pinned_to_the_top_right_corner() {
     assert!(
         widths.iter().all(|w| *w < COLS),
         "a legend row runs past the right edge:\n{}",
+        app.screen_text()
+    );
+
+    let status = app.quit();
+    assert!(status.success(), "mamediff exited with {status:?}");
+}
+
+/// A tall diff scrolls the frame down, so the widgets no longer start at the
+/// terminal's first row. The legend is pinned to the top of the frame and has
+/// to be drawn whole there: an earlier bug left only the border column of the
+/// first few rows, with the diff showing through the rest of the box.
+#[test]
+fn the_legend_stays_whole_after_scrolling() {
+    let repo = repo_with_many_unstaged_changes("legend_after_scroll", 80, 3);
+    let mut app = e2e::MamediffHarness::open(&repo, &[]);
+
+    // Three notches move the frame down a screenful, so the first row it shows
+    // is no longer the first row of the repo; the legend is still pinned to
+    // row 0.
+    for _ in 0..3 {
+        app.scroll_down();
+    }
+    app.wait_until("the view to scroll away from the first file", |h| {
+        !h.screen_contains("modified f01.txt")
+    });
+
+    let rows = app.visible_rows();
+    let bottom = rows
+        .iter()
+        .position(|r| r.contains("└") && r.contains("(H)ide"))
+        .unwrap_or_else(|| panic!("no legend bottom border on screen:\n{}", app.screen_text()));
+
+    // Every row of the box carries a whole label, not just its left border.
+    for (row, text) in rows.iter().enumerate().take(bottom) {
+        assert!(
+            text.contains('│') && text.matches('│').count() == 1,
+            "row {row} should carry the left border and the label:\n{}",
+            app.screen_text()
+        );
+    }
+    assert!(
+        rows.iter().any(|r| r.contains("(q)uit")),
+        "the first label should still be drawn after scrolling:\n{}",
+        app.screen_text()
+    );
+    assert!(
+        rows.iter().any(|r| r.contains("(D)iscard")),
+        "the last label should still be drawn after scrolling:\n{}",
+        app.screen_text()
+    );
+
+    // And the box stops at its bottom border rather than running down the
+    // screen: the diff rows below it reach no border at all.
+    assert!(
+        !(bottom + 1..rows.len()).any(|row| rows[row].contains('│')),
+        "the legend should end at its bottom border:\n{}",
         app.screen_text()
     );
 

@@ -14,6 +14,13 @@ pub struct Canvas {
 impl Canvas {
     /// Creates a canvas for a terminal row range starting at
     /// `frame_row_offset` and holding `frame_size` cells.
+    ///
+    /// The drawing cursor is a row *within the content* the frame is cut from,
+    /// not a row of the terminal: a widget drawing a list that starts above the
+    /// frame walks its own rows through this cursor and compares them with
+    /// [`Self::frame_row_range`] to know where the frame begins. Positions
+    /// passed to [`Self::put_char`] and [`Self::draw_at`], by contrast, are
+    /// terminal rows; that is what `frame_row_offset` is subtracted from.
     pub fn new(frame_row_offset: usize, frame_size: tuinix::Size) -> Self {
         Self {
             frame: tuinix::Frame::new(frame_size),
@@ -94,18 +101,22 @@ impl Canvas {
     }
 
     /// Puts `c` at `position` in the frame, ignoring rows outside the frame.
+    ///
+    /// `position` is a terminal row, and so is the position returned: an
+    /// untouched or partially clipped character still advances the caller by
+    /// its width, so a caller sweeping a row keeps aiming at terminal rows.
     pub fn put_char(&mut self, position: tuinix::Position, c: tuinix::Char) -> tuinix::Position {
-        if !self.frame_row_range().contains(&position.row) {
-            return position.advance(c.width());
+        if self.frame_row_range().contains(&position.row) {
+            let row = position.row - self.frame_row_offset;
+            let _ = self.frame.put_char(
+                tuinix::Position {
+                    row,
+                    col: position.col,
+                },
+                c,
+            );
         }
-        let row = position.row - self.frame_row_offset;
-        self.frame.put_char(
-            tuinix::Position {
-                row,
-                col: position.col,
-            },
-            c,
-        )
+        position.advance(c.width())
     }
 }
 

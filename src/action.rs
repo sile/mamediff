@@ -11,6 +11,12 @@ pub enum Action {
     MoveUp,
     /// Move the cursor one row down.
     MoveDown,
+    /// Move the view, and not the cursor, by the given number of rows: negative
+    /// towards the top.
+    Scroll {
+        /// The number of rows one notch moves the view.
+        step: isize,
+    },
     /// Move the cursor to the parent of the current node.
     MoveLeft,
     /// Move the cursor into the first child of the current node.
@@ -39,6 +45,9 @@ impl Action {
             Self::Recenter => tree.cursor_row() != 0,
             Self::MoveUp => tree.can_cursor_up(),
             Self::MoveDown => tree.can_cursor_down(),
+            // The step is the notch's own and is not read here: a tree with
+            // rows to move through is one the wheel has something to scroll.
+            Self::Scroll { .. } => tree.rows() > 1,
             Self::MoveLeft => tree.can_cursor_left(),
             Self::MoveRight => tree.can_cursor_right(),
             Self::ToggleExpand => tree.can_toggle(),

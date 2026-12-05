@@ -50,9 +50,9 @@ dependencies = [
 
 [[package]]
 name = "tuinix"
-version = "0.8.1"
+version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1124aa57d73a791b3442d4b7880defd83c5948c71739fd1d8bade39fd18bfeb3"
+checksum = "0b070066ace01cb5576272054eb4c1d8b373524df729b14f55ef996a7c5ffe39"
 dependencies = [
  "libc",
 ]
