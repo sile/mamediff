@@ -3,6 +3,8 @@ use std::ops::Range;
 use tuinix::{Frame, Position, Size, Style};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
+/// A cell buffer that knows which of its rows correspond to which terminal
+/// row, so that a widget can be drawn at an offset without clipping itself.
 #[derive(Debug)]
 pub struct Canvas {
     frame: Frame,
@@ -11,6 +13,8 @@ pub struct Canvas {
 }
 
 impl Canvas {
+    /// Creates a canvas for a terminal row range starting at
+    /// `frame_row_offset` and holding `frame_size` cells.
     pub fn new(frame_row_offset: usize, frame_size: Size) -> Self {
         Self {
             frame: Frame::new(frame_size),
@@ -19,6 +23,7 @@ impl Canvas {
         }
     }
 
+    /// The terminal row range this canvas covers.
     pub fn frame_row_range(&self) -> Range<usize> {
         Range {
             start: self.frame_row_offset,
@@ -26,42 +31,51 @@ impl Canvas {
         }
     }
 
+    /// The size of the buffer this canvas draws into.
     pub fn frame_size(&self) -> Size {
         self.frame.size()
     }
 
+    /// The rendered frame, ready to be written to the terminal.
     pub fn frame(&self) -> &Frame {
         &self.frame
     }
 
+    /// Whether the cursor has moved past the last row of the frame.
     pub fn is_frame_exceeded(&self) -> bool {
         self.cursor.row >= self.frame_row_range().end
     }
 
+    /// The position the drawing methods write to next.
     pub fn cursor(&self) -> Position {
         self.cursor
     }
 
+    /// Moves the drawing cursor to `position`.
     pub fn set_cursor(&mut self, position: Position) {
         self.cursor = position;
     }
 
+    /// Draws `token` at the cursor and moves the cursor past its last column.
     pub fn draw(&mut self, token: Token) {
         let cols = token.cols();
         self.draw_at(self.cursor, token);
         self.cursor.col += cols;
     }
 
+    /// Draws `token` at the cursor and then starts a new line.
     pub fn drawln(&mut self, token: Token) {
         self.draw(token);
         self.newline();
     }
 
+    /// Moves the cursor to the first column of the next row.
     pub fn newline(&mut self) {
         self.cursor.row += 1;
         self.cursor.col = 0;
     }
 
+    /// Draws `token` at `position` without moving the drawing cursor.
     pub fn draw_at(&mut self, position: Position, token: Token) {
         if !self.frame_row_range().contains(&position.row) {
             return;
@@ -110,6 +124,7 @@ pub fn str_cols(s: &str) -> usize {
     s.width()
 }
 
+/// A run of text drawn in one style.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Token {
     text: String,
@@ -117,18 +132,23 @@ pub struct Token {
 }
 
 impl Token {
+    /// Creates a token in the default style.
     pub fn new(text: impl Into<String>) -> Self {
         Self::with_style(text, Style::new())
     }
 
+    /// The text this token draws.
     pub fn text(&self) -> &str {
         &self.text
     }
 
+    /// The style this token draws with.
     pub fn style(&self) -> Style {
         self.style
     }
 
+    /// Creates a token in `style`, escaping control characters so that they
+    /// are shown rather than executed by the terminal.
     pub fn with_style(text: impl Into<String>, style: Style) -> Self {
         let mut text = text.into();
         if text.chars().any(|c| c.is_control()) {
@@ -145,6 +165,7 @@ impl Token {
         Self { text, style }
     }
 
+    /// The number of terminal columns this token occupies.
     pub fn cols(&self) -> usize {
         str_cols(&self.text)
     }

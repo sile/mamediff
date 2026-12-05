@@ -4,12 +4,16 @@ use crate::action;
 use crate::canvas::{Canvas, char_cols, str_cols};
 use crate::widget_diff_tree::DiffTreeWidget;
 
+/// The legend that lists the key bindings, drawn at the bottom of the screen.
 #[derive(Debug, Default)]
 pub struct LegendWidget {
+    /// Whether the legend is put away.
     pub hide: bool,
 }
 
 impl LegendWidget {
+    /// Draws the legend onto `canvas`, greying out the rows whose action
+    /// `tree` rejects.
     pub fn render(&self, canvas: &mut Canvas, tree: &DiffTreeWidget) {
         let (title, items) = self.content(tree);
         render_legend(canvas, title, &items);
@@ -23,6 +27,7 @@ impl LegendWidget {
         ("(H)ide", rows_where(|action| action.is_applicable(tree)))
     }
 
+    /// Puts the legend away if it is shown, and shows it otherwise.
     pub fn toggle_hide(&mut self) {
         self.hide = !self.hide;
     }

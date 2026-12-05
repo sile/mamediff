@@ -9,6 +9,7 @@ use crate::{
     git,
 };
 
+/// The tree of unstaged and staged changes, and the cursor within it.
 #[derive(Debug, Clone)]
 pub struct DiffTreeWidget {
     unstaged_diff: PhasedDiff,
@@ -18,6 +19,8 @@ pub struct DiffTreeWidget {
 }
 
 impl DiffTreeWidget {
+    /// Loads the diffs of the repository and opens as many nodes as fit in a
+    /// terminal of size `terminal_size` rows.
     pub fn new(terminal_size: Size) -> Result<Self> {
         let mut this = Self {
             unstaged_diff: PhasedDiff {
@@ -36,6 +39,8 @@ impl DiffTreeWidget {
         Ok(this)
     }
 
+    /// Draws the tree onto `canvas`, stopping at the first row that does not
+    /// fit.
     pub fn render(&self, canvas: &mut Canvas) {
         for (node, diff) in self.children_and_diffs() {
             if !node.render_if_need(canvas, &self.cursor, diff) {
@@ -44,22 +49,27 @@ impl DiffTreeWidget {
         }
     }
 
+    /// Whether [`Self::cursor_up`] would move the cursor.
     pub fn can_cursor_up(&self) -> bool {
         self.root_node.cursor_up(&self.cursor).is_some()
     }
 
+    /// Whether [`Self::cursor_down`] would move the cursor.
     pub fn can_cursor_down(&self) -> bool {
         self.root_node.cursor_down(&self.cursor).is_some()
     }
 
+    /// Whether [`Self::cursor_right`] would move the cursor.
     pub fn can_cursor_right(&self) -> bool {
         self.root_node.cursor_right(&self.cursor).is_some()
     }
 
+    /// Whether [`Self::cursor_left`] would move the cursor.
     pub fn can_cursor_left(&self) -> bool {
         self.cursor.parent().is_some()
     }
 
+    /// Whether the node at the cursor has children to open or close.
     pub fn can_toggle(&self) -> bool {
         self.root_node
             .get_node(&self.cursor)
@@ -67,6 +77,8 @@ impl DiffTreeWidget {
             .is_some_and(|n| !n.children.is_empty())
     }
 
+    /// Whether [`Self::stage`] or [`Self::discard`] would do anything at the
+    /// cursor.
     pub fn can_stage_or_discard(&self) -> bool {
         self.root_node.children[0]
             .can_alter(&self.cursor, &self.unstaged_diff)
@@ -74,6 +86,7 @@ impl DiffTreeWidget {
             .is_some_and(|b| b)
     }
 
+    /// Whether [`Self::unstage`] would do anything at the cursor.
     pub fn can_unstage(&self) -> bool {
         self.root_node.children[1]
             .can_alter(&self.cursor, &self.staged_diff)
@@ -81,6 +94,8 @@ impl DiffTreeWidget {
             .is_some_and(|b| b)
     }
 
+    /// Moves the cursor one row up, opening the parent it lands in. Returns
+    /// whether the cursor moved.
     pub fn cursor_up(&mut self) -> Result<bool> {
         if let Some(new_cursor) = self.root_node.cursor_up(&self.cursor) {
             self.cursor = new_cursor;
@@ -91,6 +106,8 @@ impl DiffTreeWidget {
         }
     }
 
+    /// Moves the cursor one row down, opening the parent it lands in. Returns
+    /// whether the cursor moved.
     pub fn cursor_down(&mut self) -> Result<bool> {
         if let Some(new_cursor) = self.root_node.cursor_down(&self.cursor) {
             self.cursor = new_cursor;
@@ -101,6 +118,8 @@ impl DiffTreeWidget {
         }
     }
 
+    /// Moves the cursor into the first child of the node at the cursor.
+    /// Returns whether the cursor moved.
     pub fn cursor_right(&mut self) -> Result<bool> {
         if let Some(new_cursor) = self.root_node.cursor_right(&self.cursor) {
             self.cursor = new_cursor;
@@ -111,6 +130,8 @@ impl DiffTreeWidget {
         }
     }
 
+    /// Moves the cursor to the parent of the node at the cursor. Returns
+    /// whether the cursor moved.
     pub fn cursor_left(&mut self) -> bool {
         if let Some(parent) = self.cursor.parent() {
             self.cursor = parent;
@@ -120,15 +141,19 @@ impl DiffTreeWidget {
         }
     }
 
+    /// The screen row of the cursor, counted from the first row of the tree.
     pub fn cursor_row(&self) -> usize {
         let root_node_offset = 1;
         self.root_node.cursor_row(&self.cursor) - root_node_offset
     }
 
+    /// Opens the node at the cursor if it is closed, and closes it otherwise.
     pub fn toggle(&mut self) -> Result<()> {
         self.root_node.toggle(&self.cursor)
     }
 
+    /// Stages what the cursor points at, and reloads the tree. Returns
+    /// whether anything was staged.
     pub fn stage(&mut self) -> Result<bool> {
         if !self.can_stage_or_discard() {
             return Ok(false);
@@ -138,6 +163,8 @@ impl DiffTreeWidget {
         Ok(true)
     }
 
+    /// Discards what the cursor points at, and reloads the tree. Returns
+    /// whether anything was discarded.
     pub fn discard(&mut self) -> Result<bool> {
         if !self.can_stage_or_discard() {
             return Ok(false);
@@ -147,6 +174,8 @@ impl DiffTreeWidget {
         Ok(true)
     }
 
+    /// Unstages what the cursor points at, and reloads the tree. Returns
+    /// whether anything was unstaged.
     pub fn unstage(&mut self) -> Result<bool> {
         if !self.can_unstage() {
             return Ok(false);
@@ -188,6 +217,8 @@ impl DiffTreeWidget {
         self.root_node.rows() - root_node_offset
     }
 
+    /// Re-reads both diffs from `git` and rebuilds the tree, keeping the
+    /// cursor on the same node if it still exists.
     pub fn reload(&mut self) -> Result<()> {
         let old = self.clone();
         let (unstaged_diff, staged_diff) = git::unstaged_and_staged_diffs()?;
@@ -595,11 +626,22 @@ impl DiffTreeNode {
     }
 }
 
+/// A node of the diff tree, which renders and moves through its children.
+///
+/// The same type stands for the root, for a phased diff, for a file, for a
+/// chunk, and for a line; what differs is the [`DiffTreeNodeContent`] it
+/// holds.
 pub trait DiffTreeNodeContent {
+    /// The type of the children this node has.
     type Child: DiffTreeNodeContent;
 
+    /// The tokens of the row that heads this node.
     fn head_line_tokens(&self) -> impl Iterator<Item = Token>;
+
+    /// Whether staging, discarding, or unstaging this node is possible.
     fn can_alter(&self) -> bool;
+
+    /// The children this node renders below its own row.
     fn children(&self) -> &[Self::Child];
 }
 

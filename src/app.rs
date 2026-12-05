@@ -10,6 +10,7 @@ use crate::{
     widget_legend::LegendWidget,
 };
 
+/// The running application: the terminal it drives and the state it draws.
 #[derive(Debug)]
 pub struct App {
     terminal: TerminalDriver,
@@ -22,6 +23,8 @@ pub struct App {
 }
 
 impl App {
+    /// Opens the terminal and loads the diffs of the repository in the current
+    /// directory. `hide_legend` starts the legend hidden.
     pub fn new(hide_legend: bool) -> Result<Self> {
         let terminal = TerminalDriver::new()?;
         let tree = DiffTreeWidget::new(terminal.size())?;
@@ -36,6 +39,7 @@ impl App {
         })
     }
 
+    /// Draws the first frame and then handles input until the user quits.
     pub fn run(mut self) -> Result<()> {
         self.render()?;
 
@@ -56,7 +60,7 @@ impl App {
                     revents: 0,
                 },
             ];
-            let n = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, -1) };
+            let n = poll(&mut fds);
             if n < 0 {
                 let e = std::io::Error::last_os_error();
                 if e.kind() == std::io::ErrorKind::Interrupted {
@@ -210,4 +214,13 @@ impl App {
             bottom
         };
     }
+}
+
+// `libc::poll` takes a raw pointer to the array, which no safe wrapper offers.
+#[expect(
+    unsafe_code,
+    reason = "libc::poll takes a raw pointer to the descriptor array"
+)]
+fn poll(fds: &mut [libc::pollfd]) -> libc::c_int {
+    unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, -1) }
 }

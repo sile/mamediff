@@ -2,22 +2,39 @@ use tuinix::{KeyCode, KeyInput};
 
 use crate::widget_diff_tree::DiffTreeWidget;
 
+/// Something the user can ask the application to do with a key press.
 #[derive(Debug, Clone)]
 pub enum Action {
+    /// Leave the application.
     Quit,
+    /// Scroll the cursor back to the top of the frame.
     Recenter,
+    /// Move the cursor one row up.
     MoveUp,
+    /// Move the cursor one row down.
     MoveDown,
+    /// Move the cursor to the parent of the current node.
     MoveLeft,
+    /// Move the cursor into the first child of the current node.
     MoveRight,
+    /// Open or close the current node.
     ToggleExpand,
+    /// Stage a chunk or file from the unstaged side.
     Stage,
+    /// Discard an unstaged chunk or file.
     Discard,
+    /// Unstage a staged chunk or file.
     Unstage,
+    /// Hide the legend if it is shown, and show it otherwise.
     ToggleLegend,
 }
 
 impl Action {
+    /// Returns whether `self` would change anything given `tree`.
+    ///
+    /// The legend greys out the rows this rejects, so an action that cannot
+    /// do anything should still be reported here rather than silently
+    /// ignored when it is handled in [`crate::app::App`].
     pub fn is_applicable(&self, tree: &DiffTreeWidget) -> bool {
         match self {
             Self::Quit => true,
@@ -44,8 +61,12 @@ impl Action {
 /// bring it back would only be visible when it is already there.
 #[derive(Debug)]
 pub struct Binding {
+    /// The text the legend shows for this action, or `None` for an action
+    /// that the legend does not list.
     pub label: Option<&'static str>,
+    /// The key presses that resolve to this row.
     pub triggers: &'static [KeyInput],
+    /// What the row does when one of its triggers is pressed.
     pub action: Action,
 }
 
@@ -65,6 +86,7 @@ const fn ctrl(ch: char) -> KeyInput {
     }
 }
 
+/// Every binding the application knows, in the order the legend lists them.
 pub const BINDINGS: &[Binding] = &[
     Binding {
         label: Some("(q)uit [ESC,C-c]"),
