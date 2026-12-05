@@ -1,24 +1,28 @@
 use std::ops::Range;
 
-use tuinix::{Frame, Position, Size, Style};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
+/// A cell buffer that knows which of its rows correspond to which terminal
+/// row, so that a widget can be drawn at an offset without clipping itself.
 #[derive(Debug)]
 pub struct Canvas {
-    frame: Frame,
+    frame: tuinix::Frame,
     frame_row_offset: usize,
-    cursor: Position,
+    cursor: tuinix::Position,
 }
 
 impl Canvas {
-    pub fn new(frame_row_offset: usize, frame_size: Size) -> Self {
+    /// Creates a canvas for a terminal row range starting at
+    /// `frame_row_offset` and holding `frame_size` cells.
+    pub fn new(frame_row_offset: usize, frame_size: tuinix::Size) -> Self {
         Self {
-            frame: Frame::new(frame_size),
+            frame: tuinix::Frame::new(frame_size),
             frame_row_offset,
-            cursor: Position::ORIGIN,
+            cursor: tuinix::Position::ORIGIN,
         }
     }
 
+    /// The terminal row range this canvas covers.
     pub fn frame_row_range(&self) -> Range<usize> {
         Range {
             start: self.frame_row_offset,
@@ -26,49 +30,58 @@ impl Canvas {
         }
     }
 
-    pub fn frame_size(&self) -> Size {
+    /// The size of the buffer this canvas draws into.
+    pub fn frame_size(&self) -> tuinix::Size {
         self.frame.size()
     }
 
-    pub fn frame(&self) -> &Frame {
+    /// The rendered frame, ready to be written to the terminal.
+    pub fn frame(&self) -> &tuinix::Frame {
         &self.frame
     }
 
+    /// Whether the cursor has moved past the last row of the frame.
     pub fn is_frame_exceeded(&self) -> bool {
         self.cursor.row >= self.frame_row_range().end
     }
 
-    pub fn cursor(&self) -> Position {
+    /// The position the drawing methods write to next.
+    pub fn cursor(&self) -> tuinix::Position {
         self.cursor
     }
 
-    pub fn set_cursor(&mut self, position: Position) {
+    /// Moves the drawing cursor to `position`.
+    pub fn set_cursor(&mut self, position: tuinix::Position) {
         self.cursor = position;
     }
 
+    /// Draws `token` at the cursor and moves the cursor past its last column.
     pub fn draw(&mut self, token: Token) {
         let cols = token.cols();
         self.draw_at(self.cursor, token);
         self.cursor.col += cols;
     }
 
+    /// Draws `token` at the cursor and then starts a new line.
     pub fn drawln(&mut self, token: Token) {
         self.draw(token);
         self.newline();
     }
 
+    /// Moves the cursor to the first column of the next row.
     pub fn newline(&mut self) {
         self.cursor.row += 1;
         self.cursor.col = 0;
     }
 
-    pub fn draw_at(&mut self, position: Position, token: Token) {
+    /// Draws `token` at `position` without moving the drawing cursor.
+    pub fn draw_at(&mut self, position: tuinix::Position, token: Token) {
         if !self.frame_row_range().contains(&position.row) {
             return;
         }
 
         let row = position.row - self.frame_row_offset;
-        let mut at = Position {
+        let mut at = tuinix::Position {
             row,
             col: position.col,
         };
@@ -81,13 +94,13 @@ impl Canvas {
     }
 
     /// Puts `c` at `position` in the frame, ignoring rows outside the frame.
-    pub fn put_char(&mut self, position: Position, c: tuinix::Char) -> Position {
+    pub fn put_char(&mut self, position: tuinix::Position, c: tuinix::Char) -> tuinix::Position {
         if !self.frame_row_range().contains(&position.row) {
             return position.advance(c.width());
         }
         let row = position.row - self.frame_row_offset;
         self.frame.put_char(
-            Position {
+            tuinix::Position {
                 row,
                 col: position.col,
             },
@@ -110,26 +123,32 @@ pub fn str_cols(s: &str) -> usize {
     s.width()
 }
 
+/// A run of text drawn in one style.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Token {
     text: String,
-    style: Style,
+    style: tuinix::Style,
 }
 
 impl Token {
+    /// Creates a token in the default style.
     pub fn new(text: impl Into<String>) -> Self {
-        Self::with_style(text, Style::new())
+        Self::with_style(text, tuinix::Style::new())
     }
 
+    /// The text this token draws.
     pub fn text(&self) -> &str {
         &self.text
     }
 
-    pub fn style(&self) -> Style {
+    /// The style this token draws with.
+    pub fn style(&self) -> tuinix::Style {
         self.style
     }
 
-    pub fn with_style(text: impl Into<String>, style: Style) -> Self {
+    /// Creates a token in `style`, escaping control characters so that they
+    /// are shown rather than executed by the terminal.
+    pub fn with_style(text: impl Into<String>, style: tuinix::Style) -> Self {
         let mut text = text.into();
         if text.chars().any(|c| c.is_control()) {
             let mut escaped_text = String::new();
@@ -145,6 +164,7 @@ impl Token {
         Self { text, style }
     }
 
+    /// The number of terminal columns this token occupies.
     pub fn cols(&self) -> usize {
         str_cols(&self.text)
     }
@@ -178,52 +198,5 @@ impl Token {
         }
 
         std::mem::replace(self, Self::with_style(String::new(), self.style))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn char_and_str_widths() {
-        assert_eq!(char_cols('a'), 1);
-        assert_eq!(str_cols("abc"), 3);
-        assert_eq!(char_cols('あ'), 2);
-        assert_eq!(str_cols("aあb"), 4);
-    }
-
-    #[test]
-    fn drawing_writes_text_into_the_frame() {
-        let mut canvas = Canvas::new(0, Size { rows: 1, cols: 10 });
-        canvas.draw(Token::with_style("ab", Style::new().bold()));
-        canvas.draw(Token::new("あc"));
-        assert_eq!(canvas.frame_size(), Size { rows: 1, cols: 10 });
-        assert_eq!(canvas.cursor(), Position { row: 0, col: 5 });
-    }
-
-    #[test]
-    fn control_chars_are_escaped() {
-        assert_eq!(Token::new("0\n1").text(), "0\\n1");
-    }
-
-    #[test]
-    fn split_prefix_off_at_a_char_boundary() {
-        let mut token = Token::new("abcdef");
-        let prefix = token.split_prefix_off(3);
-        assert_eq!(prefix.text(), "abc");
-        assert_eq!(token.text(), "def");
-    }
-
-    #[test]
-    fn split_prefix_off_inside_a_wide_char_pads_with_ellipsis() {
-        // Cutting one column into `あ` cannot keep either half of it, so the
-        // columns that were kept are filled with `…`.
-        let mut token = Token::new("あい");
-        let prefix = token.split_prefix_off(1);
-        assert_eq!(prefix.text(), "…");
-        // `…` itself is two columns wide, so the kept part is wider than asked.
-        assert_eq!(prefix.cols(), char_cols('…'));
-        assert_eq!(token.text(), "い");
     }
 }

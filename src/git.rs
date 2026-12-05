@@ -10,6 +10,11 @@ use crate::{
     error::{Error, Result},
 };
 
+/// Whether `git` runs here and the current directory is inside a
+/// repository.
+///
+/// On success the current directory is moved to the repository root, so this
+/// doubles as the first step of starting up.
 pub fn is_available() -> bool {
     // Check if `git` is accessible and we are within a Git directory.
     let Ok(root_dir) = call(&["rev-parse", "--show-toplevel"], true) else {
@@ -18,24 +23,34 @@ pub fn is_available() -> bool {
     std::env::set_current_dir(root_dir.trim()).is_ok()
 }
 
+/// Applies `diff` to the index, moving its changes from the unstaged side
+/// to the staged side.
 pub fn stage(diff: &Diff) -> Result<()> {
     let patch = diff.to_patch()?;
     call_with_input(&["apply", "--cached"], &patch)?;
     Ok(())
 }
 
+/// Applies `diff` backwards to the index, moving its changes from the
+/// staged side to the unstaged side.
 pub fn unstage(diff: &Diff) -> Result<()> {
     let patch = diff.to_patch()?;
     call_with_input(&["apply", "--cached", "--reverse"], &patch)?;
     Ok(())
 }
 
+/// Applies `diff` backwards to the working tree, throwing the changes
+/// away.
 pub fn discard(diff: &Diff) -> Result<()> {
     let patch = diff.to_patch()?;
     call_with_input(&["apply", "--reverse"], &patch)?;
     Ok(())
 }
 
+/// Reads the unstaged and the staged diffs, in that order.
+///
+/// Untracked files are appended to the unstaged diff as [`FileDiff::New`],
+/// because `git diff` does not show them on its own.
 pub fn unstaged_and_staged_diffs() -> Result<(Diff, Diff)> {
     let (mut unstaged_diff, staged_diff, untracked_files) = std::thread::scope(|s| {
         let unstaged_diff_handle = s.spawn(|| {
@@ -100,6 +115,8 @@ pub fn unstaged_and_staged_diffs() -> Result<(Diff, Diff)> {
     Ok((unstaged_diff, staged_diff))
 }
 
+/// The binary patch for `path`, read from the unstaged side if it has one
+/// and from the staged side otherwise.
 pub fn binary_file_diff<P: AsRef<Path>>(path: P) -> Result<String> {
     let path = &path.as_ref().display().to_string();
     let diff = call(&["diff", "--binary", "--default-prefix", "--", path], true)?;
@@ -120,6 +137,7 @@ pub fn binary_file_diff<P: AsRef<Path>>(path: P) -> Result<String> {
     }
 }
 
+/// A diff that adds `path` as a new file, as if it were staged.
 pub fn new_file_diff<P: AsRef<Path>>(path: P, binary: bool) -> Result<String> {
     // This command exits with code 1 even upon success.
     // Therefore, specify `check_status=false` here.
@@ -187,6 +205,9 @@ fn call_with_input(args: &[&str], input: &str) -> Result<String> {
     Ok(String::from_utf8(output.stdout)?)
 }
 
+/// Decodes a path that `git` wrote with the quoting it uses for paths with
+/// non-printable bytes, of which `\NNN` octal escapes are the part that
+/// matters here.
 pub fn parse_escaped_path(s: &str) -> Result<PathBuf> {
     let mut bytes = Vec::new();
     let mut chars = s.chars();

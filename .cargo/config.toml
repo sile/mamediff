@@ -1,2 +1,2 @@
-[alias]
-dev = "run"
+[term]
+quiet = true

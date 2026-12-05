@@ -1,6 +1,7 @@
 /// The file a rejected input is dumped into, named when a command fails.
 const INPUT_FILE: &str = ".mamediff.error.input";
 
+/// The result type every fallible function in the crate returns.
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// What went wrong, in the words the user reads.
@@ -45,6 +46,7 @@ impl From<std::string::FromUtf8Error> for Error {
 }
 
 impl Error {
+    /// Builds an error from any message that can be shown to the user.
     pub fn new<T: std::fmt::Display>(message: T) -> Self {
         Self(message.to_string())
     }

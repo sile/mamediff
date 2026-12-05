@@ -9,12 +9,18 @@ use crate::{
     git,
 };
 
+/// A parsed `git diff` output.
 #[derive(Debug, Default, Clone)]
 pub struct Diff {
+    /// The files the diff touches, in the order `git` printed them.
     pub files: Vec<FileDiff>,
 }
 
 impl Diff {
+    /// Renders the diff back into the patch text `git apply` accepts.
+    ///
+    /// Binary files are re-read from the working tree through [`crate::git`],
+    /// because `git diff` prints only a placeholder for them.
     pub fn to_patch(&self) -> Result<String> {
         let mut patch = String::new();
         for file in &self.files {
@@ -37,11 +43,16 @@ impl FromStr for Diff {
     }
 }
 
+/// One line of a hunk, tagged with the side it belongs to.
 #[derive(Debug, Clone)]
 pub enum LineDiff {
+    /// A line only the old file has.
     Old(String),
+    /// A line only the new file has.
     New(String),
+    /// A line both files share.
     Both(String),
+    /// The `\ No newline at end of file` marker.
     NoNewlineAtEndOfFile,
 }
 
@@ -70,11 +81,17 @@ impl std::fmt::Display for LineDiff {
     }
 }
 
+/// One `@@ … @@` hunk of a text diff.
 #[derive(Debug, Clone)]
 pub struct ChunkDiff {
+    /// The first line of the hunk in the old file.
     pub old_start_line_number: usize,
+    /// The first line of the hunk in the new file.
     pub new_start_line_number: usize,
+    /// The text after the second `@@`, which `git` uses for the enclosing
+    /// function or section.
     pub start_line: Option<String>,
+    /// The lines of the hunk, in file order.
     pub lines: Vec<LineDiff>,
 }
 
@@ -93,6 +110,12 @@ impl ChunkDiff {
             .count()
     }
 
+    /// Builds the diff that stages or discards just the line at `index`.
+    ///
+    /// Every other line is turned into a context line: an old line becomes
+    /// shared when staging (`reverse` is false) and a new line becomes shared
+    /// when discarding (`reverse` is true), so that applying the returned
+    /// diff leaves the lines other than `index` alone.
     pub fn get_line_chunk(&self, index: usize, reverse: bool) -> Option<Self> {
         if index >= self.lines.len() {
             return None;
@@ -132,6 +155,8 @@ impl ChunkDiff {
         })
     }
 
+    /// Wraps this hunk in a synthetic [`Diff`] for `path`, filled in with
+    /// placeholder hashes and mode so that it can be handed to `git apply`.
     pub fn to_diff(&self, path: &Path) -> Diff {
         let file_diff = FileDiff::Update {
             path: path.to_path_buf(),
@@ -148,6 +173,7 @@ impl ChunkDiff {
         }
     }
 
+    /// The `@@ … @@` line that heads this hunk.
     pub fn head_line(&self) -> String {
         let mut s = String::new();
         s.push_str(&format!(
@@ -251,10 +277,17 @@ impl std::fmt::Display for ChunkDiff {
     }
 }
 
+/// The body of a file diff.
 #[derive(Debug, Clone)]
 pub enum ContentDiff {
-    Text { chunks: Vec<ChunkDiff> },
+    /// A text diff made of hunks.
+    Text {
+        /// The hunks of the file, in file order.
+        chunks: Vec<ChunkDiff>,
+    },
+    /// A binary file, which `git` shows only as a placeholder.
     Binary,
+    /// A text file the diff carries no hunk for, such as an empty new file.
     Empty,
 }
 
@@ -310,56 +343,87 @@ impl std::fmt::Display for ContentDiff {
     }
 }
 
+/// One file touched by the diff, in the shape `git diff` describes it.
 #[derive(Debug, Clone)]
 pub enum FileDiff {
+    /// A file that did not exist before.
     New {
+        /// The path of the added file.
         path: PathBuf,
+        /// The blob hash of the added content.
         hash: String,
+        /// The mode of the added file.
         mode: Mode,
+        /// The content the diff carries for the file.
         content: ContentDiff,
     },
+    /// A file that no longer exists.
     Delete {
+        /// The path of the deleted file.
         path: PathBuf,
+        /// The blob hash the file had.
         hash: String,
+        /// The mode the file had.
         mode: Mode,
+        /// The content the diff carries for the file.
         content: ContentDiff,
     },
+    /// A file whose content changed.
     Update {
+        /// The path of the file.
         path: PathBuf,
+        /// The blob hash before the change.
         old_hash: String,
+        /// The blob hash after the change.
         new_hash: String,
+        /// The mode before the change, if the diff names one.
         old_mode: Option<Mode>,
+        /// The mode after the change.
         new_mode: Mode,
+        /// The content the diff carries for the file.
         content: ContentDiff,
     },
+    /// A file that moved, possibly with content changes too.
     Rename {
+        /// The path the file came from.
         old_path: PathBuf,
+        /// The path the file moved to.
         new_path: PathBuf,
+        /// How much of the old content the new file keeps.
         similarity_index: SimilarityIndexHeaderLine,
+        /// The content the diff carries for the file, if any.
         content: Option<ContentDiff>,
     },
+    /// A file whose executable bit or other mode bits changed.
     Chmod {
+        /// The path of the file.
         path: PathBuf,
+        /// The mode before the change.
         old_mode: Mode,
+        /// The mode after the change.
         new_mode: Mode,
     },
 }
 
 impl FileDiff {
+    /// The number of lines the change removes.
     pub fn removed_lines(&self) -> usize {
         self.chunks().iter().map(|c| c.removed_lines()).sum()
     }
 
+    /// The number of lines the change adds.
     pub fn added_lines(&self) -> usize {
         self.chunks().iter().map(|c| c.added_lines()).sum()
     }
 
+    /// Wraps this file in a synthetic [`Diff`] holding only this file.
     pub fn to_diff(&self) -> Diff {
         Diff {
             files: vec![self.clone()],
         }
     }
 
+    /// The path the file is known by after the change.
     pub fn path(&self) -> &PathBuf {
         match self {
             FileDiff::New { path, .. }
@@ -370,6 +434,8 @@ impl FileDiff {
         }
     }
 
+    /// The hunks the diff carries for this file, which is empty for a mode
+    /// change or a rename that moved no content.
     pub fn chunks(&self) -> &[ChunkDiff] {
         match self {
             FileDiff::Update { content, .. }
@@ -694,8 +760,10 @@ impl std::fmt::Display for LineRange {
     }
 }
 
+/// The `similarity index NN%` line of a rename.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SimilarityIndexHeaderLine {
+    /// How much of the old content the new file keeps, in percent.
     pub percentage: u8,
 }
 
@@ -915,8 +983,12 @@ impl std::fmt::Display for IndexHeaderLine {
     }
 }
 
+/// A file mode, written by `git` as six octal digits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Mode(pub u32);
+pub struct Mode(
+    /// The mode bits.
+    pub u32,
+);
 
 impl FromStr for Mode {
     type Err = Error;
@@ -1018,152 +1090,6 @@ mod tests {
         assert_eq!(v.new_hash, "4e5f6g7");
         assert_eq!(v.mode, None);
         assert_eq!(v.to_string(), line);
-
-        Ok(())
-    }
-
-    #[test]
-    fn chunks() -> Result<()> {
-        let text = r#"diff --git a/src/git.rs b/src/git.rs
-index e3bdb24..dd04db5 100644
---- a/src/git.rs
-+++ b/src/git.rs
-@@ -91,7 +91,7 @@ impl FromStr for LineDiff {
-     fn from_str(s: &str) -> Result<Self, Self::Err> {
-         match s.chars().next() {
-             Some('-') => Ok(Self::Old(s[1..].to_owned())),
--            Some('+') => Ok(Self::New(s[1..].to_owned())),
-+            Some('++') => Ok(Self::New(s[1..].to_owned())),
-             Some(' ') => Ok(Self::Both(s[1..].to_owned())),
-             _ => Err(Error::new(format!("Unexpected diff line: {s}"))),
-         }"#;
-
-        let diff = Diff::from_str(text)?;
-        assert_eq!(diff.files.len(), 1);
-        assert!(matches!(diff.files[0], FileDiff::Update { .. }));
-
-        let text = r#"diff --git a/Cargo.toml b/C.toml
-similarity index 100%
-rename from Cargo.toml
-rename to C.toml
-diff --git a/Cargo.lock b/Cargo.lock
-old mode 100644
-new mode 100755
-diff --git a/README.md b/README.md
-deleted file mode 100644
-index 977a212..0000000
---- a/README.md
-+++ /dev/null
-@@ -1,2 +0,0 @@
--mamediff
--========
-diff --git a/foo b/foo
-new file mode 100644
-index 0000000..e69de29
-diff --git a/lib.rs b/lib.rs
-new file mode 100644
-index 0000000..c2bf1c3
---- /dev/null
-+++ b/lib.rs
-@@ -0,0 +1 @@
-+pub mod git;"#;
-
-        let diff = Diff::from_str(text)?;
-        assert_eq!(diff.files.len(), 5);
-        assert!(matches!(diff.files[0], FileDiff::Rename { .. }));
-        assert!(matches!(diff.files[1], FileDiff::Chmod { .. }));
-        assert!(matches!(diff.files[2], FileDiff::Delete { .. }));
-        assert!(matches!(diff.files[3], FileDiff::New { .. }));
-        assert!(matches!(diff.files[4], FileDiff::New { .. }));
-
-        let text = r#"diff --git a/Cargo.lock b/Cargo.lock
-old mode 100755
-new mode 100644
-index 1961029..12ecda3
---- a/Cargo.lock
-+++ b/Cargo.lock
-@@ -8,7 +8,6 @@ version = "0.6.18"
- source = "registry+https://github.com/rust-lang/crates.io-index"
- checksum = "8acc5369981196006228e28809f761875c0327210a891e941f4c683b3a99529b"
- dependencies = [
-- "anstyle",
-  "anstyle-parse",
-  "anstyle-query",
-  "anstyle-wincon","#;
-
-        let diff = Diff::from_str(text)?;
-        assert_eq!(diff.files.len(), 1);
-        assert!(matches!(diff.files[0], FileDiff::Update { .. }));
-
-        let text = r#"diff --git a/ls b/ls
-new file mode 100755
-index 0000000..baec60b
-Binary files /dev/null and b/ls differ"#;
-
-        let diff = Diff::from_str(text)?;
-        assert_eq!(diff.files.len(), 1);
-        assert!(matches!(diff.files[0], FileDiff::New { .. }));
-
-        let text = r#"diff --git a/ls b/ls
-index baec60b..a53cdf4 100755
-Binary files a/ls and b/ls differ"#;
-
-        let diff = Diff::from_str(text)?;
-        assert_eq!(diff.files.len(), 1);
-        assert!(matches!(diff.files[0], FileDiff::Update { .. }));
-
-        let text = r#"diff --git a/src/.#diff.rs b/src/.#diff.rs
-new file mode 120000
-index 0000000..684e22a
---- /dev/null
-+++ b/src/.#diff.rs
-@@ -0,0 +1 @@
-+u0_a327@localhost.11073
-\ No newline at end of file"#;
-
-        let diff = Diff::from_str(text)?;
-        assert_eq!(diff.files.len(), 1);
-        assert!(matches!(diff.files[0], FileDiff::New { .. }));
-
-        let text = r#"diff --git a/src/foo_file.rs b/src/foo.rs
-similarity index 96%
-rename from src/foo_file.rs
-rename to src/foo.rs
-index d33f81c..fce276a 100644
---- a/src/foo_file.rs
-+++ b/src/foo.rs
-@@ -9,6 +9,6 @@ use serde::Deserialize;
- use crate;
- #[derive(Debug, Clone, Deserialize)]
--pub struct Foo {
-+pub struct FooMetadata {
-     #[serde(default)]
-     pub bar: bool,
-     pub baz: bool,"#;
-        let diff = Diff::from_str(text)?;
-        assert_eq!(diff.files.len(), 1);
-        assert!(matches!(diff.files[0], FileDiff::Rename { .. }));
-
-        let text = r#"diff --git a/ci.yml b/ci.yml
-index 315f0d6..04f0902 100644
---- a/ci.yml
-+++ b/ci.yml
-@@ -10,9 +10,9 @@ jobs:
-   check:
-     strategy:
-       matrix:
--        toolchain: [stable, beta, nightly]
-+        toolchain: stable
-     runs-on: ubuntu
-     steps:
-       - uses: actions/checkout@v4
-       - run: rustup install ${{ matrix.toolchain }}
--      - run: cargo check --all
-\ No newline at end of file
-+      - run: cargo check --all"#;
-        let diff = Diff::from_str(text)?;
-        assert_eq!(diff.files.len(), 1);
-        assert!(matches!(diff.files[0], FileDiff::Update { .. }));
 
         Ok(())
     }

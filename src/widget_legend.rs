@@ -1,15 +1,17 @@
-use tuinix::{Char, Position, Size, Style};
-
 use crate::action;
 use crate::canvas::{Canvas, char_cols, str_cols};
 use crate::widget_diff_tree::DiffTreeWidget;
 
+/// The legend that lists the key bindings, drawn at the bottom of the screen.
 #[derive(Debug, Default)]
 pub struct LegendWidget {
+    /// Whether the legend is put away.
     pub hide: bool,
 }
 
 impl LegendWidget {
+    /// Draws the legend onto `canvas`, greying out the rows whose action
+    /// `tree` rejects.
     pub fn render(&self, canvas: &mut Canvas, tree: &DiffTreeWidget) {
         let (title, items) = self.content(tree);
         render_legend(canvas, title, &items);
@@ -23,6 +25,7 @@ impl LegendWidget {
         ("(H)ide", rows_where(|action| action.is_applicable(tree)))
     }
 
+    /// Puts the legend away if it is shown, and shows it otherwise.
     pub fn toggle_hide(&mut self) {
         self.hide = !self.hide;
     }
@@ -61,27 +64,27 @@ fn render_legend(canvas: &mut Canvas, title: &str, items: &[String]) {
     // The box hangs from the top-right corner of the frame, over the diff
     // rather than below it: the rows it covers are the top ones, whatever the
     // cursor's row is.
-    let origin = Position {
+    let origin = tuinix::Position {
         row: canvas.frame_row_range().start,
         col,
     };
     for (row, item) in items.iter().enumerate() {
-        let mut at = Position {
+        let mut at = tuinix::Position {
             row: origin.row + row,
             col,
         };
-        at = put_char(canvas, at, '│', Style::new());
+        at = put_char(canvas, at, '│', tuinix::Style::new());
         for c in item.chars() {
-            at = put_char(canvas, at, c, Style::new());
+            at = put_char(canvas, at, c, tuinix::Style::new());
         }
     }
 
     let bottom_row = origin.row + items.len();
-    let mut at = Position {
+    let mut at = tuinix::Position {
         row: bottom_row,
         col,
     };
-    at = put_char(canvas, at, '└', Style::new());
+    at = put_char(canvas, at, '└', tuinix::Style::new());
     let mut border = String::new();
     let border_cols = size.cols - 2;
     let text_cols = str_cols(title);
@@ -96,16 +99,21 @@ fn render_legend(canvas: &mut Canvas, title: &str, items: &[String]) {
         border.extend(std::iter::repeat_n('─', border_cols));
     }
     for c in border.chars() {
-        let _ = put_char(canvas, at, c, Style::new());
+        let _ = put_char(canvas, at, c, tuinix::Style::new());
         at.col += char_cols(c);
     }
-    let _ = put_char(canvas, at, '─', Style::new());
+    let _ = put_char(canvas, at, '─', tuinix::Style::new());
 }
 
 /// Puts `c` in the canvas frame at `at`, advancing by its width.
-fn put_char(canvas: &mut Canvas, at: Position, c: char, style: Style) -> Position {
+fn put_char(
+    canvas: &mut Canvas,
+    at: tuinix::Position,
+    c: char,
+    style: tuinix::Style,
+) -> tuinix::Position {
     let width = char_cols(c);
-    if let Some(c) = Char::new(c, width, style) {
+    if let Some(c) = tuinix::Char::new(c, width, style) {
         canvas.put_char(at, c)
     } else {
         at
@@ -113,7 +121,7 @@ fn put_char(canvas: &mut Canvas, at: Position, c: char, style: Style) -> Positio
 }
 
 /// The size of the box that holds `title` and `items`.
-fn legend_size(title: &str, items: &[String]) -> Size {
+fn legend_size(title: &str, items: &[String]) -> tuinix::Size {
     let rows = items.len() + 1; // 1 = the bottom border
     let border_cols = if title.is_empty() {
         2 // 2 = "└─"
@@ -124,7 +132,7 @@ fn legend_size(title: &str, items: &[String]) -> Size {
         .chain(items.iter().map(|x| str_cols(x) + 1)) // 1 = "│"
         .max()
         .expect("infallible");
-    Size { rows, cols }
+    tuinix::Size { rows, cols }
 }
 
 #[cfg(test)]
@@ -178,14 +186,14 @@ mod tests {
     fn the_box_is_put_against_the_right_edge() {
         let items = vec![" a".to_string(), " b".to_string()];
         let size = legend_size("T", &items);
-        let mut canvas = Canvas::new(0, Size { rows: 5, cols: 10 });
+        let mut canvas = Canvas::new(0, tuinix::Size { rows: 5, cols: 10 });
         render_legend(&mut canvas, "T", &items);
 
         let frame = canvas.frame();
         let text = |row: usize| -> String {
             (0..10)
                 .map(|col| {
-                    let here = Position { row, col };
+                    let here = tuinix::Position { row, col };
                     frame
                         .chars()
                         .find(|(p, _)| *p == here)
@@ -194,7 +202,7 @@ mod tests {
                 })
                 .collect()
         };
-        assert_eq!(size, Size { rows: 3, cols: 5 });
+        assert_eq!(size, tuinix::Size { rows: 3, cols: 5 });
         assert_eq!(text(0), "     │ a  ");
         assert_eq!(text(1), "     │ b  ");
         assert_eq!(text(2), "     └ T ─");

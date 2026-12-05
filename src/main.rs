@@ -1,5 +1,3 @@
-use mamediff::{app::App, git};
-
 fn main() -> noargs::Result<()> {
     let mut args = noargs::raw_args();
     args.metadata_mut().app_name = env!("CARGO_PKG_NAME");
@@ -22,7 +20,7 @@ fn main() -> noargs::Result<()> {
         return Ok(());
     }
 
-    if !git::is_available() {
+    if !mamediff::git::is_available() {
         eprintln!("error: no `git` command found, or not a Git directory");
         std::process::exit(1);
     };
@@ -30,7 +28,7 @@ fn main() -> noargs::Result<()> {
     // `noargs` errors are what this function may return, so the one error type
     // mamediff defines is printed and given an exit status here rather than
     // widened: this is the only place that leaves the library.
-    let result = App::new(hide_legend).and_then(|app| app.run());
+    let result = mamediff::app::App::new(hide_legend).and_then(|app| app.run());
     if let Err(e) = result {
         eprintln!("error: {e}");
         std::process::exit(1);

@@ -1,36 +1,87 @@
-name: Release
+name: Create GitHub Release and Publish to crates.io
 
 on:
   push:
-    tags:
-      - 'v*'
+    tags: ['v*']
 
 jobs:
+  validate:
+    name: Validate release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup update stable
+      - run: rustup default stable
+      - run: rustup component add rustfmt clippy
+      # Guard against a `v*` tag whose name does not match Cargo.toml.
+      # Without this, a tag like `v0.6.0` pushed against a manifest
+      # still on `version = "0.5.1"` would silently publish 0.5.1 to
+      # crates.io while the GitHub Release advertised v0.6.0.
+      # `cargo metadata + jq` is preferred over `cargo pkgid | sed` so
+      # a future change to cargo's pkgid output format cannot silently
+      # break the check. `jq` is preinstalled on ubuntu-latest.
+      - name: Tag matches Cargo.toml version
+        run: |
+          set -euo pipefail
+          tag_version="${GITHUB_REF_NAME#v}"
+          cargo_version="$(cargo metadata --format-version=1 --no-deps \
+            | jq -r '.packages[] | select(.name == "mamediff") | .version')"
+          if [ "$tag_version" != "$cargo_version" ]; then
+            echo "tag version ($tag_version) does not match Cargo.toml version ($cargo_version)"
+            exit 1
+          fi
+      # The `validate` job re-runs the CI suite so a broken commit
+      # that somehow received a `v*` tag never publishes, even if the
+      # push-time CI on that commit failed or was skipped.
+      - run: cargo test --all-targets
+      - run: cargo test --doc
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --no-deps
+      # Packaging smoke test: exercises manifest metadata, include /
+      # exclude, readme path, and the verify pass in a clean copy.
+      - run: cargo publish --dry-run
+
+  # publish first: crates.io publish is non-reversible (unpublish is
+  # restricted to 72 hours and only removes the version from the index,
+  # not from downstream Cargo.lock files), so make it the guarding step.
+  # If it fails, no orphan github-release with a version that does not
+  # exist on crates.io is left behind. A github-release failure after
+  # publish succeeds is recoverable by re-running `gh release create`
+  # against the existing tag.
+  publish:
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: auth
+      - run: cargo publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+
   github-release:
-    name: 'Create GitHub Release'
+    name: Create GitHub Release
+    needs: publish
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    outputs:
-      version: ${{ steps.get_version.outputs.VERSION }}
     steps:
       - name: Checkout sources
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-
-      - name: Get the version
-        id: get_version
-        run: echo "VERSION=${GITHUB_REF/refs\/tags\/v/}" >> $GITHUB_OUTPUT
-
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Create Release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release create v${{ steps.get_version.outputs.VERSION }} \
-            --title "v${{ steps.get_version.outputs.VERSION }}" \
-            --generate-notes
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create ${{ github.ref_name }} --title "${{ github.ref_name }}" --generate-notes
 
   linux-binary:
-    name: 'Upload Binary for Linux'
+    name: Upload Binary for Linux
     strategy:
       matrix:
         platform:
@@ -42,26 +93,23 @@ jobs:
     needs: github-release
     steps:
       - name: Checkout sources
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install dependent packages
         run: sudo apt install -y musl-tools
-
       - run: rustup update stable
       - run: rustup default stable
       - run: rustup target add ${{ matrix.platform.target }}
       - run: cargo build --release --target=${{ matrix.platform.target }}
-
       - name: Upload Release Asset
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          mv target/${{ matrix.platform.target }}/release/mamediff mamediff-${{ needs.github-release.outputs.version }}.${{ matrix.platform.target }}
-          gh release upload v${{ needs.github-release.outputs.version }} \
-            mamediff-${{ needs.github-release.outputs.version }}.${{ matrix.platform.target }}
+          mv target/${{ matrix.platform.target }}/release/mamediff mamediff-${{ github.ref_name }}.${{ matrix.platform.target }}
+          gh release upload ${{ github.ref_name }} \
+            mamediff-${{ github.ref_name }}.${{ matrix.platform.target }}
 
   macos-binary:
-    name: 'Upload Binary for MacOS'
+    name: Upload Binary for macOS
     runs-on: macos-latest
     needs: github-release
     strategy:
@@ -69,43 +117,15 @@ jobs:
         target: ["aarch64-apple-darwin"]
     steps:
       - name: Checkout sources
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup update stable
       - run: rustup default stable
       - run: rustup target add ${{ matrix.target }}
       - run: cargo build --release --target=${{ matrix.target }}
-
       - name: Upload Release Asset
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          mv target/${{ matrix.target }}/release/mamediff mamediff-${{ needs.github-release.outputs.version }}.${{ matrix.target }}
-          gh release upload v${{ needs.github-release.outputs.version }} \
-            mamediff-${{ needs.github-release.outputs.version }}.${{ matrix.target }}
-
-  publish-crates:
-    name: 'Publish to crates.io'
-    runs-on: ubuntu-latest
-    needs:
-      - github-release
-      - linux-binary
-      - macos-binary
-    permissions:
-      id-token: write
-    steps:
-      - name: Checkout sources
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-
-      - run: rustup update stable
-      - run: rustup default stable
-
-      - name: Authenticate with crates.io
-        uses: rust-lang/crates-io-auth-action@bbd81622f20ce9e2dd9622e3218b975523e45bbe # v1.0.4
-        id: auth
-
-      - name: Publish to crates.io
-        run: cargo publish
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
-
+          mv target/${{ matrix.target }}/release/mamediff mamediff-${{ github.ref_name }}.${{ matrix.target }}
+          gh release upload ${{ github.ref_name }} \
+            mamediff-${{ github.ref_name }}.${{ matrix.target }}
