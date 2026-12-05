@@ -155,14 +155,78 @@ fn scrolling_past_the_cursor_puts_it_back_on_the_edge_row() {
 }
 
 #[test]
-fn a_click_changes_nothing_and_still_quits() {
-    let repo = tall_repo("wheel_click");
+fn a_click_puts_the_cursor_on_the_row_under_it() {
+    let repo = tall_repo("click_select");
     let mut app = e2e::MamediffHarness::open(&repo, &[]);
 
-    let before = app.screen_text();
+    // Row 5 of the screen is the fifth file: the unstaged header is row 1, so
+    // the files start at row 2.
+    // The label alone: the first columns carry the marker that tells the
+    // cursor from a plain row, and that column is what the click moves.
+    let label = |row: &str| tree_text(row).split("modified").nth(1).map(str::to_string);
+    let target = label(&app.visible_rows()[5]).expect("a file on row 5");
+    assert!(
+        !target.is_empty(),
+        "row 5 should be a file:\n{}",
+        app.screen_text()
+    );
+
     app.click(5, 5);
+    app.wait_until("the cursor to move to the clicked row", |h| {
+        cursor_row(&h.visible_rows()) == Some(5)
+    });
+    // The row kept its label: what moved is the marker in its first column.
+    assert_eq!(
+        label(&app.visible_rows()[5]).as_deref(),
+        Some(target.as_str()),
+        "the cursor should be on the row the click landed on, unchanged:\n{}",
+        app.screen_text()
+    );
+
+    let status = app.quit();
+    assert!(status.success(), "mamediff exited with {status:?}");
+}
+
+#[test]
+fn a_second_click_on_the_cursor_row_opens_the_file() {
+    let repo = tall_repo("click_toggle");
+    let mut app = e2e::MamediffHarness::open(&repo, &[]);
+
+    app.click(5, 5);
+    app.wait_until("the cursor to move to the clicked row", |h| {
+        cursor_row(&h.visible_rows()) == Some(5)
+    });
+
+    // The second click is the `TAB` on the file the cursor now sits on: its
+    // chunk opens, so the row below it changes from the next file to a chunk.
+    let before = app.visible_rows();
+    app.click(5, 5);
+    app.wait_until("the file to open", |h| h.visible_rows()[6] != before[6]);
+    assert!(
+        cursor_row(&app.visible_rows()) == Some(5),
+        "opening the file should leave the cursor on it:\n{}",
+        app.screen_text()
+    );
+
+    let status = app.quit();
+    assert!(status.success(), "mamediff exited with {status:?}");
+}
+
+#[test]
+fn a_click_below_the_tree_changes_nothing() {
+    let repo = e2e::repo_with_an_unstaged_change("click_below");
+    let mut app = e2e::MamediffHarness::open(&repo, &[]);
+
+    // The repository fits in the frame, so the bottom row is a blank one
+    // rather than a row of the tree.
+    let before = app.screen_text();
+    app.click(23, 5);
     app.settle(Duration::from_millis(300));
-    assert_eq!(before, app.screen_text(), "a click should change nothing");
+    assert_eq!(
+        before,
+        app.screen_text(),
+        "a click below the tree should change nothing"
+    );
 
     let status = app.quit();
     assert!(status.success(), "mamediff exited with {status:?}");

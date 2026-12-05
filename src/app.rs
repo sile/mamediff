@@ -134,9 +134,10 @@ impl App {
                 self.render()
             }
             // The wheel is a match arm and not a binding: a wheel is not a key,
-            // and the binding table is a table of keys. A report the decoder
-            // read as a wheel is the only mouse input mamediff reads, so a
-            // press, a release, a drag, or a bare move draws nothing.
+            // and the binding table is a table of keys. A left press is the
+            // same kind of report: it picks a row, which no key names. Every
+            // other mouse input -- a release, a drag, a bare move, the right
+            // and middle buttons -- draws nothing.
             tuinix::Input::Mouse(mouse) => {
                 match mouse.kind {
                     tuinix::MouseInputKind::ScrollUp => {
@@ -144,6 +145,11 @@ impl App {
                     }
                     tuinix::MouseInputKind::ScrollDown => {
                         self.handle_action(Action::Scroll { step: SCROLL_STEP })?
+                    }
+                    tuinix::MouseInputKind::LeftPress => {
+                        if !self.click(mouse.position)? {
+                            return Ok(());
+                        }
                     }
                     _ => return Ok(()),
                 }
@@ -245,6 +251,38 @@ impl App {
         } else if cursor_row >= self.frame_row_start + frame_rows {
             self.frame_row_start = cursor_row + 1 - frame_rows;
         }
+    }
+
+    /// Moves the cursor to the row of the tree under `position`, a terminal
+    /// position, or toggles it if the cursor is already on that row.
+    ///
+    /// Returns whether the tree changed, which is what tells the caller
+    /// whether the click is worth a redraw. A position outside the frame -- a
+    /// border, or the legend hung over it -- is not a click on a row.
+    fn click(&mut self, position: tuinix::Position) -> Result<bool> {
+        let frame = Canvas::new(self.frame_row_start, self.terminal.size());
+        if !frame.frame_row_range().contains(&position.row) {
+            return Ok(false);
+        }
+
+        let row = position.row - self.frame_row_start;
+        // The tree's last row may be above the frame's last one when the tree
+        // is shorter than the screen; the blank rows below it are no row.
+        if row >= self.tree.rows() {
+            return Ok(false);
+        }
+
+        // A click on the cursor's row is the `TAB` a reader means by clicking
+        // what is already picked; any other row is walked up to the start of
+        // its level, since the cursor is a node and never a line of one.
+        if row == self.tree.cursor_row() {
+            self.handle_action(Action::ToggleExpand)?;
+            return Ok(true);
+        }
+
+        self.tree.cursor_to_level_start(row);
+        self.scroll_if_need();
+        Ok(true)
     }
 
     fn recenter(&mut self) {
