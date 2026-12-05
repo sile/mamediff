@@ -8,6 +8,13 @@ description = "A TUI editor for managing unstaged and staged Git diffs"
 repository = "https://github.com/sile/mamediff"
 readme = "README.md"
 categories = ["command-line-utilities"]
+include = [
+    "/Cargo.toml",
+    "/LICENSE*",
+    "/README.md",
+    "/src/**/*.rs",
+    "/tests/**/*.rs",
+]
 
 [dependencies]
 libc = "0.2"
