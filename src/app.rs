@@ -265,7 +265,11 @@ impl App {
             return Ok(false);
         }
 
-        let row = position.row - self.frame_row_start;
+        // The frame draws tree row `n` at terminal row `n - frame_row_start`,
+        // so the tree row under the pointer is the terminal row it landed on
+        // plus the row the frame starts at. Reading `position.row` alone names
+        // a row a whole view too near the top once the frame has scrolled.
+        let row = position.row + self.frame_row_start;
         // The tree's last row may be above the frame's last one when the tree
         // is shorter than the screen; the blank rows below it are no row.
         if row >= self.tree.rows() {

@@ -213,6 +213,46 @@ fn a_second_click_on_the_cursor_row_opens_the_file() {
 }
 
 #[test]
+fn a_click_names_the_row_it_covers_after_the_frame_scrolls() {
+    let repo = tall_repo("click_scrolled");
+    let mut app = e2e::MamediffHarness::open(&repo, &[]);
+
+    // One notch moves the view three rows, so row 10 of the screen is tree row
+    // 13 and no longer tree row 10: a click that forgot the view would land
+    // three rows too near the top. The frame starts at terminal row 3, so row
+    // 10 is well inside it, and the row is picked from the screen.
+    app.scroll_down();
+    app.wait_until("the top row to change", |h| {
+        !h.screen_contains("Unstaged changes")
+    });
+    let rows = app.visible_rows();
+    let target = rows[10].clone();
+    assert!(
+        !target.contains("f01"),
+        "the frame should have scrolled past the first files:\n{}",
+        app.screen_text()
+    );
+    // The row the test is about is the one on screen, whatever tree row it is.
+    app.wait_until("the view to settle", |h| h.visible_rows()[10] == target);
+
+    app.click(10, 5);
+    app.wait_until("the cursor to move to the clicked row", |h| {
+        cursor_row(&h.visible_rows()) == Some(10)
+    });
+    // The label alone: the first column carries the marker the click moves.
+    let clicked = app.visible_rows()[10].clone();
+    assert_eq!(
+        tree_text(&clicked).split("modified").nth(1),
+        tree_text(&target).split("modified").nth(1),
+        "the click should land on the row it covered, not an earlier one:\n{}",
+        app.screen_text()
+    );
+
+    let status = app.quit();
+    assert!(status.success(), "mamediff exited with {status:?}");
+}
+
+#[test]
 fn a_click_below_the_tree_changes_nothing() {
     let repo = e2e::repo_with_an_unstaged_change("click_below");
     let mut app = e2e::MamediffHarness::open(&repo, &[]);
