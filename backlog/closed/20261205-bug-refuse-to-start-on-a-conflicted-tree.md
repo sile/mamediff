@@ -81,3 +81,47 @@ out to be.
   can be fixed on its own.
 
 ## Outcome
+
+Fixed as far as this report is a bug, and implemented by pull request
+[#35](https://github.com/sile/mamediff/pull/35) (merged as `3d5a5b5`, the
+change itself in `29b30b8`). A block the parser cannot read is skipped up to
+the next file header and shown as one row that says which file it is and why
+it cannot be read; the files around it are read as before.
+
+The combined diff stays unread rather than partly read, and the reason is
+this report's own: what a combined diff should show is a decision for an RFC,
+and this fix does not make it. `FileDiff::Unreadable` carries the path, a
+reason, and the header that introduced the block; its `chunks()` is empty, so
+it draws one row and no `…` mark -- that mark means a closed node with
+children, and this node has none.
+
+`FileDiff::can_alter` is new and answers `false` for the unreadable file.
+`DiffTreeNodeContent::can_alter` delegates to it instead of answering `true`
+for every file, so stage, discard, and unstage are turned off on that row.
+`FileDiff::to_patch` refuses such a file as well, rather than leaving the
+refusal to a caller that might not ask.
+
+Two shapes this report did not name were found while it was built, and both
+ended the program the same way:
+
+- **`* Unmerged path <path>`**, which is what the staged side prints for a
+  conflicted file. It is a row too.
+- **`diff --combined`**, the octopus merge's header, which a parser taught
+  only `diff --cc` would have left to fail as the first one did.
+
+A third was a mistake of the implementation rather than of the report:
+`diff --cc` writes its path without the `a/` prefix, and assuming the prefix
+made the row name a file that does not exist. The end-to-end harness caught
+it; the unit tests had used a prefixed path they made up.
+
+What this fix leaves to the RFC is the shape of the row itself. It says the
+file is unreadable and names the header; it does not show the conflict
+markers, and it carries no chunk for stage, discard, or unstage to build a
+patch from.
+
+`a_conflicted_tree_opens_and_says_which_file_is_unreadable`
+(`tests/e2e_conflict.rs`) opens a repository `git merge` left conflicted and
+reads the row off the screen, and
+`an_unreadable_file_cannot_be_staged_but_the_one_below_it_can` stages the
+plain file beside it, so the tree around the conflict is not disabled with
+it.
