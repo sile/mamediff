@@ -10,6 +10,20 @@ use crate::{
     error::{Error, Result},
 };
 
+/// The options every `git diff` call passes, so that nothing the
+/// repository's configuration says can change the text this crate reads.
+///
+/// `diff.external` and `GIT_EXTERNAL_DIFF` replace the diff with a program's
+/// own output, a textconv driver replaces the file with a conversion of it,
+/// and `color.diff` wraps the lines in escapes: none of the three is a diff
+/// [`crate::diff`] can read, and each one used to end the program or draw an
+/// unreadable row. `GIT_EXTERNAL_DIFF` is also removed from the environment
+/// of every `git` call, which the option alone does not do: the variable
+/// would otherwise still be read by the diagnostic a failed command prints.
+/// `--default-prefix`, which the calls beside these pass, is there for the
+/// same reason, so that `diff.noprefix` cannot change the paths either.
+const DIFF_OPTIONS: [&str; 3] = ["--no-ext-diff", "--no-textconv", "--no-color"];
+
 /// Whether `git` runs here and the current directory is inside a
 /// repository.
 ///
@@ -54,11 +68,14 @@ pub fn discard(diff: &Diff) -> Result<()> {
 pub fn unstaged_and_staged_diffs() -> Result<(Diff, Diff)> {
     let (mut unstaged_diff, staged_diff, untracked_files) = std::thread::scope(|s| {
         let unstaged_diff_handle = s.spawn(|| {
-            let output = call(&["diff", "--default-prefix"], true)?;
+            let output = call(&diff_options(&["diff", "--default-prefix"]), true)?;
             Diff::from_str(&output)
         });
         let staged_diff_handle = s.spawn(|| {
-            let output = call(&["diff", "--cached", "--default-prefix"], true)?;
+            let output = call(
+                &diff_options(&["diff", "--cached", "--default-prefix"]),
+                true,
+            )?;
             Diff::from_str(&output)
         });
         let untracked_files_handle = s.spawn(|| {
@@ -119,17 +136,20 @@ pub fn unstaged_and_staged_diffs() -> Result<(Diff, Diff)> {
 /// and from the staged side otherwise.
 pub fn binary_file_diff<P: AsRef<Path>>(path: P) -> Result<String> {
     let path = &path.as_ref().display().to_string();
-    let diff = call(&["diff", "--binary", "--default-prefix", "--", path], true)?;
+    let diff = call(
+        &diff_options(&["diff", "--binary", "--default-prefix", "--", path]),
+        true,
+    )?;
     if diff.is_empty() {
         call(
-            &[
+            &diff_options(&[
                 "diff",
                 "--binary",
                 "--cached",
                 "--default-prefix",
                 "--",
                 path,
-            ],
+            ]),
             true,
         )
     } else {
@@ -144,27 +164,42 @@ pub fn new_file_diff<P: AsRef<Path>>(path: P, binary: bool) -> Result<String> {
     let path = &path.as_ref().display().to_string();
     if binary {
         call(
-            &[
+            &diff_options(&[
                 "diff",
                 "--no-index",
                 "--binary",
                 "--default-prefix",
                 "/dev/null",
                 path,
-            ],
+            ]),
             false,
         )
     } else {
         call(
-            &["diff", "--no-index", "--default-prefix", "/dev/null", path],
+            &diff_options(&["diff", "--no-index", "--default-prefix", "/dev/null", path]),
             false,
         )
     }
 }
 
+/// `args` with [`DIFF_OPTIONS`] after the first one, which is the
+/// subcommand the options belong to.
+///
+/// Every `git diff` call goes through here rather than writing the options
+/// out, so that a call added later cannot pass without them.
+fn diff_options<'a>(args: &[&'a str]) -> Vec<&'a str> {
+    let (subcommand, rest) = args.split_first().expect("a git subcommand");
+    let mut with_options = Vec::with_capacity(args.len() + DIFF_OPTIONS.len());
+    with_options.push(*subcommand);
+    with_options.extend(DIFF_OPTIONS);
+    with_options.extend(rest);
+    with_options
+}
+
 fn call(args: &[&str], check_status: bool) -> Result<String> {
     let output = Command::new("git")
         .args(args)
+        .env_remove("GIT_EXTERNAL_DIFF")
         .output()
         .map_err(|e| Error::spawn("git", args, &e))?;
 
@@ -181,6 +216,7 @@ fn call(args: &[&str], check_status: bool) -> Result<String> {
 fn call_with_input(args: &[&str], input: &str) -> Result<String> {
     let mut child = Command::new("git")
         .args(args)
+        .env_remove("GIT_EXTERNAL_DIFF")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
