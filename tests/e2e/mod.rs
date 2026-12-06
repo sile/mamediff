@@ -379,6 +379,57 @@ pub fn repo_with_many_unstaged_changes(name: &str, files: usize, lines: usize) -
     dir
 }
 
+/// Creates a Git repository in `name` whose one file is left conflicted.
+///
+/// Two branches change the same line, and the merge that brings the second in
+/// fails: `git diff` then describes the file with a combined diff, and the
+/// index holds an unmerged entry.
+pub fn repo_with_a_conflict(name: &str) -> PathBuf {
+    let dir = scratch_dir(name);
+    let run = |args: &[&str]| {
+        Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(args)
+            .current_dir(&dir)
+            .output()
+            .expect("run git")
+    };
+    let ok = |args: &[&str]| {
+        let output = run(args);
+        assert!(
+            output.status.success(),
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+
+    ok(&["init", "-q", "-b", "main", "."]);
+    std::fs::write(dir.join("conflicted.txt"), "one\ntwo\n").expect("write a file");
+    std::fs::write(dir.join("plain.txt"), "plain\n").expect("write a file");
+    ok(&["add", "conflicted.txt", "plain.txt"]);
+    ok(&["commit", "-qm", "init"]);
+
+    ok(&["checkout", "-qb", "other"]);
+    std::fs::write(dir.join("conflicted.txt"), "one\nOTHER\n").expect("write a file");
+    ok(&["commit", "-qam", "other"]);
+
+    ok(&["checkout", "-q", "main"]);
+    std::fs::write(dir.join("conflicted.txt"), "one\nMINE\n").expect("write a file");
+    ok(&["commit", "-qam", "mine"]);
+
+    // The merge is expected to fail, which is what leaves the file conflicted.
+    let _ = run(&["merge", "other"]);
+
+    // A second file with a plain change, so a test can see that the files
+    // around the conflicted one are still read and still stage. It is written
+    // and committed before the merge, since `git commit` refuses while a file
+    // is unmerged.
+    let mut text = std::fs::read_to_string(dir.join("plain.txt")).expect("read a file");
+    text.push_str("appended\n");
+    std::fs::write(dir.join("plain.txt"), text).expect("write a file");
+    dir
+}
+
 /// Creates a Git repository in `dir` with one committed file and one unstaged
 /// change to it, then returns `dir`.
 pub fn repo_with_an_unstaged_change(name: &str) -> PathBuf {

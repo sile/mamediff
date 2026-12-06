@@ -157,6 +157,45 @@ index d33f81c..fce276a 100644
         mamediff::diff::FileDiff::Rename { .. }
     ));
 
+    // An unresolved conflict is a `diff --cc` block, which mamediff keeps as
+    // one unreadable file and skips the rest of, so the files after it are
+    // still read.
+    let text = r#"diff --cc a.txt
+index f13ffa1,2c97ca1..0000000
+--- a/a.txt
++++ b/a.txt
+@@@ -1,2 -1,2 +1,6 @@@
+  one
+++<<<<<<< HEAD
+ +MINE
+++=======
++ OTHER
+++>>>>>>> other
+diff --git a/b.txt b/b.txt
+index 0000000..1111111 100644
+--- a/b.txt
++++ b/b.txt
+@@ -1 +1 @@
+-old
++new"#;
+
+    let diff = mamediff::diff::Diff::from_str(text)?;
+    assert_eq!(diff.files.len(), 2);
+    assert!(!diff.files[0].can_alter());
+    assert!(diff.files[1].can_alter());
+
+    // A conflict the index records but no diff describes.
+    let text = "* Unmerged path conflicted.txt\ndiff --git a/b.txt b/b.txt\n\
+index 0000000..1111111 100644\n--- a/b.txt\n+++ b/b.txt\n@@ -1 +1 @@\n-old\n+new\n";
+    let diff = mamediff::diff::Diff::from_str(text)?;
+    assert_eq!(diff.files.len(), 2);
+    assert!(!diff.files[0].can_alter());
+    assert_eq!(
+        diff.files[0].path(),
+        &std::path::PathBuf::from("conflicted.txt")
+    );
+    assert!(diff.files[1].can_alter());
+
     let text = r#"diff --git a/ci.yml b/ci.yml
 index 315f0d6..04f0902 100644
 --- a/ci.yml
