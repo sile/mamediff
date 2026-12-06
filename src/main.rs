@@ -20,6 +20,15 @@ fn main() -> noargs::Result<()> {
         return Ok(());
     }
 
+    // What `git` writes is what this program reads, so a variable that picks
+    // the diff is not left in the environment for a diagnostic written by
+    // mamediff to read on its way out.
+    // SAFETY: nothing else in this process reads the environment once the
+    // arguments are parsed.
+    unsafe {
+        std::env::remove_var("GIT_EXTERNAL_DIFF");
+    }
+
     if !mamediff::git::is_available() {
         eprintln!("error: no `git` command found, or not a Git directory");
         std::process::exit(1);
