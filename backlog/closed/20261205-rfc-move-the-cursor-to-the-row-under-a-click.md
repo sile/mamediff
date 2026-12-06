@@ -108,3 +108,22 @@ because the cursor is drawn on the row.
   right edge is the diff's, so only the legend's corner is excluded.
 
 ## Outcome
+
+Accepted, and implemented by pull request
+[#34](https://github.com/sile/mamediff/pull/34): `App::click` is one more arm
+of the `Mouse` input, and a press on the row the cursor is on goes through
+`handle_action(Action::ToggleExpand)` so `can_toggle` still decides it.
+
+The design's second step was wrong while it was built. **The tree row under a
+click is not the terminal row minus the frame's first row.** The canvas draws
+tree row `n` at terminal row `n - frame_row_start`, so the row under the
+pointer is the terminal row *plus* `frame_row_start`; the subtraction as
+written made a click land on a row a frame's height too near the top, which
+only shows once the frame has scrolled. It was fixed in `8b350b4`, with
+`a_click_names_the_row_it_covers_after_the_frame_scroll` scrolling a notch and
+clicking terminal row 10.
+
+The open questions above were settled as expected: a click on any line of a
+chunk puts the cursor on the chunk and the second click toggles it, a click
+acts on the rows as drawn at the moment of the press, and the whole row the
+tree draws is the target, with only the legend's corner excluded.
