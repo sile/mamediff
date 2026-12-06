@@ -17,9 +17,11 @@ use crate::{
 /// own output, a textconv driver replaces the file with a conversion of it,
 /// and `color.diff` wraps the lines in escapes: none of the three is a diff
 /// [`crate::diff`] can read, and each one used to end the program or draw an
-/// unreadable row. `--default-prefix`, which the calls beside these pass, is
-/// there for the same reason, so that `diff.noprefix` cannot change the paths
-/// either.
+/// unreadable row. `GIT_EXTERNAL_DIFF` is also removed from the environment
+/// of every `git` call, which the option alone does not do: the variable
+/// would otherwise still be read by the diagnostic a failed command prints.
+/// `--default-prefix`, which the calls beside these pass, is there for the
+/// same reason, so that `diff.noprefix` cannot change the paths either.
 const DIFF_OPTIONS: [&str; 3] = ["--no-ext-diff", "--no-textconv", "--no-color"];
 
 /// Whether `git` runs here and the current directory is inside a
@@ -197,6 +199,7 @@ fn diff_options<'a>(args: &[&'a str]) -> Vec<&'a str> {
 fn call(args: &[&str], check_status: bool) -> Result<String> {
     let output = Command::new("git")
         .args(args)
+        .env_remove("GIT_EXTERNAL_DIFF")
         .output()
         .map_err(|e| Error::spawn("git", args, &e))?;
 
@@ -213,6 +216,7 @@ fn call(args: &[&str], check_status: bool) -> Result<String> {
 fn call_with_input(args: &[&str], input: &str) -> Result<String> {
     let mut child = Command::new("git")
         .args(args)
+        .env_remove("GIT_EXTERNAL_DIFF")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
