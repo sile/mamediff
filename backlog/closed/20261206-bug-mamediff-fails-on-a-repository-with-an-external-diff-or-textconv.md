@@ -17,7 +17,7 @@ The fix is the `--no-ext-diff`, `--no-textconv`, and `--no-color` options on
 every `git diff` call, which is what
 [20261203-rfc-speed-up-git-diff-on-large-repos](../closed/20261203-rfc-speed-up-git-diff-on-large-repos.md)
 settled as a bug rather than as a speed-up, and as a step in
-[20261203-plan-release-0-6-0](20261203-plan-release-0-6-0.md).
+`20261203-plan-release-0-6-0`.
 
 ## Reproduction
 
@@ -90,3 +90,33 @@ This is the half of the speed-up RFC that costs nothing; the rest -- the
 process per untracked file, rename detection, the reload -- is out of that RFC
 and waits on a measurement, and none of it is part of this fix, which changes
 no output mamediff reads correctly today.
+
+## Outcome
+
+Fixed by pull request [#36](https://github.com/sile/mamediff/pull/36) (merged
+as `574fb00`, the change itself in `387d4eb` and `42592df`). `git::DIFF_OPTIONS`
+holds `--no-ext-diff`, `--no-textconv`, and `--no-color`, and a `diff_options`
+helper inserts them after the subcommand; every one of the six calls this
+report names goes through it, so a call added later cannot pass without them.
+
+A fourth setting the report did not name was found while it was built:
+`GIT_EXTERNAL_DIFF` is read by `git` even when `--no-ext-diff` is passed, so the
+option covers the diff and the variable covers the environment. The variable is
+now removed from every `git` call (`42592df`), not from mamediff's own
+environment at startup, which is where the first commit of the branch had put
+it: the commands are the only place that reads it, and dropping it there keeps
+`main` from mutating the environment it was launched in.
+
+`tests/e2e_diff_options.rs` opens a repository behind a PTY with each of the
+four settings in force and checks the screen shows `+three`, the line the file
+has. The textconv case converts the file to upper case rather than printing it
+as it is, so a driver that was never consulted cannot pass for one that was.
+The four cases are one test because `GIT_EXTERNAL_DIFF` is process-wide and the
+test binary runs its tests in threads; a variable set by one case would be read
+by another's `git`.
+
+What this fix does not cover is a `git diff` that fails: the diagnostic prints
+`git`'s stderr, which the variable would have rewritten, and no test reaches
+that path because the scratch directories under the target tree are inside the
+repository running the tests. The option and the variable are pinned all the
+same; only the test is missing.
