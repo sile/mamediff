@@ -403,6 +403,20 @@ pub enum FileDiff {
         /// The mode after the change.
         new_mode: Mode,
     },
+    /// A file whose changes the diff carries in a form mamediff cannot read,
+    /// such as the `diff --cc` of a file with unresolved conflicts.
+    ///
+    /// It draws one row saying so and nothing below it: the diff the file has
+    /// is not one mamediff can show, stage, or discard, and an input it cannot
+    /// read is not one it should refuse to open.
+    Unreadable {
+        /// The path of the file.
+        path: PathBuf,
+        /// Why the diff cannot be read, shown to the user.
+        reason: String,
+        /// The header line that introduced the block, such as `diff --cc`.
+        header: String,
+    },
 }
 
 impl FileDiff {
@@ -430,12 +444,14 @@ impl FileDiff {
             | FileDiff::Delete { path, .. }
             | FileDiff::Update { path, .. }
             | FileDiff::Rename { new_path: path, .. }
-            | FileDiff::Chmod { path, .. } => path,
+            | FileDiff::Chmod { path, .. }
+            | FileDiff::Unreadable { path, .. } => path,
         }
     }
 
     /// The hunks the diff carries for this file, which is empty for a mode
-    /// change or a rename that moved no content.
+    /// change, a rename that moved no content, and a file whose diff is
+    /// unreadable.
     pub fn chunks(&self) -> &[ChunkDiff] {
         match self {
             FileDiff::Update { content, .. }
@@ -445,14 +461,43 @@ impl FileDiff {
                 content: Some(content),
                 ..
             } => content.chunks(),
-            FileDiff::Rename { .. } | FileDiff::Chmod { .. } => &[],
+            FileDiff::Rename { .. } | FileDiff::Chmod { .. } | FileDiff::Unreadable { .. } => &[],
         }
+    }
+
+    /// Whether the file's changes can be staged, discarded, or unstaged.
+    ///
+    /// A file whose diff is unreadable is answered with `false`, because the
+    /// patch that staging builds comes from hunks this file does not have.
+    pub fn can_alter(&self) -> bool {
+        !matches!(self, Self::Unreadable { .. })
     }
 
     fn parse(lines: &mut Peekable<Lines>) -> Result<Option<Self>> {
         let Some(line) = lines.next() else {
             return Ok(None);
         };
+
+        if let Some(header) = COMBINED_DIFF_HEADERS.iter().find(|h| line.starts_with(*h)) {
+            return Self::parse_unreadable(lines, line, header);
+        }
+
+        // A conflicted file with no change of its own on either side gets no
+        // diff of any shape: the staged side lists it as one unmerged line and
+        // the combined shapes above do not appear at all, so this is the row
+        // the reader needs when the conflict is that they have not opened the
+        // file yet.
+        if let Some(path) = line.strip_prefix("* Unmerged path ") {
+            let path = PathBuf::from(path);
+            while lines.peek().is_some_and(|line| !is_file_header(line)) {
+                lines.next();
+            }
+            return Ok(Some(Self::Unreadable {
+                path,
+                reason: "an unmerged path, which `git diff` does not describe".to_owned(),
+                header: "* Unmerged path".to_owned(),
+            }));
+        }
 
         let path = if let Some(line) = line.strip_prefix("diff --git a/") {
             let path = line
@@ -495,6 +540,55 @@ impl FileDiff {
             return Err(Error::new(format!("Unexpected diff header line: {line:?}")));
         };
         Ok(Some(this))
+    }
+
+    /// Reads a block mamediff cannot parse as one unreadable file.
+    ///
+    /// The rest of the block is skipped up to the next file header, so the
+    /// files around it are still read: one input this parser does not know is
+    /// not a reason to stop reading the rest.
+    fn parse_unreadable(
+        lines: &mut Peekable<Lines>,
+        header_line: &str,
+        header: &str,
+    ) -> Result<Option<Self>> {
+        // Unlike `diff --git`, a combined diff carries one path, and `git`
+        // writes it without the `a/` prefix unless `--default-prefix` or a
+        // configured prefix asks for one; either is read as the file it names.
+        //
+        // The path is quoted when it holds a byte `git` will not print, and
+        // the closing quote is not part of the name -- a path cannot hold one,
+        // so the first one ends it -- and the escapes inside are a byte that
+        // [`git::parse_escaped_path`] decodes.
+        let rest = header_line.strip_prefix(header).unwrap_or_default().trim();
+        let quoted = rest.starts_with('"');
+        let rest = rest
+            .trim_start_matches('"')
+            .split('"')
+            .next()
+            .unwrap_or(rest);
+        let rest = rest.split(' ').next().unwrap_or(rest);
+        let rest = rest.strip_prefix("a/").unwrap_or(rest);
+        let path = if quoted {
+            git::parse_escaped_path(rest)?
+        } else {
+            PathBuf::from(rest)
+        };
+
+        while lines.peek().is_some_and(|line| !is_file_header(line)) {
+            lines.next();
+        }
+
+        let reason = if header == COMBINED_DIFF_HEADERS[0] {
+            "unresolved conflicts, which `git diff --cc` describes".to_owned()
+        } else {
+            "a combined diff of a merge".to_owned()
+        };
+        Ok(Some(Self::Unreadable {
+            path,
+            reason,
+            header: header.trim_end().to_owned(),
+        }))
     }
 
     fn parse_with_similarity_index(
@@ -711,6 +805,12 @@ impl FileDiff {
                 patch.push_str(&format!("diff --git a/{path} b/{path}\n"));
                 patch.push_str(&format!("old mode {old_mode}\n"));
                 patch.push_str(&format!("new mode {new_mode}\n"));
+            }
+            FileDiff::Unreadable { path, .. } => {
+                return Err(Error::new(format!(
+                    "cannot build a patch for {}: its diff is unreadable",
+                    path.display()
+                )));
             }
         }
         Ok(patch)
@@ -1009,6 +1109,21 @@ impl std::fmt::Display for Mode {
     }
 }
 
+/// The headers of the diffs that carry more than one parent's view of a file.
+///
+/// The hunk header of such a diff has three `@` and one `-`/`+` column per
+/// parent, which [`ChunkDiff`] does not read; the blocks are kept out of the
+/// parser's way rather than taught to it.
+const COMBINED_DIFF_HEADERS: [&str; 2] = ["diff --cc ", "diff --combined "];
+
+/// Whether `line` starts a file block, which is where a block being skipped
+/// ends.
+fn is_file_header(line: &str) -> bool {
+    line.starts_with(COMBINED_DIFF_HEADERS[0])
+        || line.starts_with(COMBINED_DIFF_HEADERS[1])
+        || line.starts_with("diff --git ")
+}
+
 fn take_line<'a>(lines: &mut Peekable<Lines<'a>>) -> Result<&'a str> {
     // The header lines that call this are followed by more header lines in
     // every diff `git` produces, but a truncated input must not panic, so the
@@ -1091,6 +1206,77 @@ mod tests {
         assert_eq!(v.mode, None);
         assert_eq!(v.to_string(), line);
 
+        Ok(())
+    }
+
+    #[test]
+    fn parse_unreadable_skips_the_block_and_keeps_the_rest() -> Result<()> {
+        let text = "diff --cc a/a.rs\n\
+index f13ffa1,2c97ca1..0000000\n\
+--- a/a.rs\n\
++++ b/a.rs\n\
+@@@ -1,2 -1,2 +1,6 @@@\n\
+  one\n\
+++<<<<<<< HEAD\n\
+ +MINE\n\
+++=======\n\
++ OTHER\n\
+++>>>>>>> other\n\
+diff --git a/b.txt b/b.txt\n\
+index 0000000..1111111 100644\n\
+--- a/b.txt\n\
++++ b/b.txt\n\
+@@ -1 +1 @@\n\
+-old\n\
++new\n";
+        let diff = Diff::from_str(text)?;
+        assert_eq!(diff.files.len(), 2);
+
+        let FileDiff::Unreadable { path, reason, .. } = &diff.files[0] else {
+            panic!("the combined diff is not unreadable: {:?}", diff.files[0]);
+        };
+        assert_eq!(path, &PathBuf::from("a.rs"));
+        assert!(reason.contains("conflicts"), "reason={reason}");
+        assert!(!diff.files[0].can_alter());
+
+        let FileDiff::Update { path, .. } = &diff.files[1] else {
+            panic!("the file after the combined one was not read");
+        };
+        assert_eq!(path, &PathBuf::from("b.txt"));
+        assert!(diff.files[1].can_alter());
+        Ok(())
+    }
+
+    #[test]
+    fn parse_unreadable_reads_a_quoted_path() -> Result<()> {
+        // The `a/` prefix and the quotes are peeled before the escapes are
+        // read, so a quoted path is the one the plain forms below read too.
+        let text = "diff --combined \"a/\\343\\201\\202.rs\"\nindex 1,2..3\n";
+        let diff = Diff::from_str(text)?;
+        assert_eq!(diff.files.len(), 1);
+        let FileDiff::Unreadable { path, header, .. } = &diff.files[0] else {
+            panic!("not unreadable: {:?}", diff.files[0]);
+        };
+        assert_eq!(path, &PathBuf::from("あ.rs"));
+        assert_eq!(header, "diff --combined");
+
+        // A combined diff is written without a prefix unless one is asked for.
+        let text = "diff --cc plain.txt\nindex 1,2..3\n";
+        let diff = Diff::from_str(text)?;
+        assert_eq!(diff.files[0].path(), &PathBuf::from("plain.txt"));
+
+        // An escaped name, with the escaped form the parser reads.
+        let text = "diff --cc \"a/\\343\\201\\202.txt\"\nindex 1,2..3\n";
+        let diff = Diff::from_str(text)?;
+        assert_eq!(diff.files[0].path(), &PathBuf::from("あ.txt"));
+        Ok(())
+    }
+
+    #[test]
+    fn unreadable_diff_has_no_patch() -> Result<()> {
+        let text = "diff --cc a/a.rs\nindex 1,2..3\n";
+        let diff = Diff::from_str(text)?;
+        assert!(diff.to_patch().is_err());
         Ok(())
     }
 }

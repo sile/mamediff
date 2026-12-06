@@ -805,12 +805,17 @@ impl DiffTreeNodeContent for FileDiff {
                     Token::new(format!(" {} -> {}", old_mode, new_mode)),
                 ]
             }
+            FileDiff::Unreadable { reason, header, .. } => vec![
+                Token::with_style("unreadable ".to_owned(), tuinix::Style::new().bold()),
+                path,
+                Token::new(format!(" ({reason}, `{header}`)")),
+            ],
         };
         tokens.into_iter()
     }
 
     fn can_alter(&self) -> bool {
-        true
+        FileDiff::can_alter(self)
     }
 
     fn children(&self) -> &[Self::Child] {
