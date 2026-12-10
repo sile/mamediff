@@ -57,6 +57,20 @@ impl MamediffHarness {
     /// environment so that a developer who has it exported does not start every
     /// test with the legend hidden.
     pub fn open(repo: &Path, extra_args: &[&str]) -> Self {
+        Self::open_after(repo, extra_args, || {})
+    }
+
+    /// Launches `mamediff` in `repo` at an 80x24 terminal, running `before`
+    /// while the child has done nothing yet.
+    ///
+    /// The child is put behind the PTY and `before` runs before the session is
+    /// pumped, so nothing it writes has been read by the program: a test that
+    /// changes the repository before it is read has to change it here, or the
+    /// change races the read it means to leave alone.
+    pub fn open_after<F>(repo: &Path, extra_args: &[&str], before: F) -> Self
+    where
+        F: FnOnce(),
+    {
         let mut command = Command::new(mamediff_binary());
         command.env_remove("MAMEDIFF_HIDE_LEGEND");
         command.args(extra_args);
@@ -66,6 +80,7 @@ impl MamediffHarness {
         let cols = 80;
         let session = termnix::Session::new(&mut command, size(rows, cols))
             .expect("failed to start the mamediff binary behind a PTY");
+        before();
         let mut harness = Self {
             session,
             rows,
@@ -92,6 +107,28 @@ impl MamediffHarness {
         let event = termnix::KeyEvent {
             code: termnix::KeyCode::Char(ch),
             modifiers: termnix::Modifiers::new(),
+        };
+        self.session
+            .enqueue_input(termnix::Input::Key(event))
+            .expect("failed to enqueue a key event");
+    }
+
+    /// Sends a `TAB`, which widens the node the cursor is on.
+    pub fn send_tab(&mut self) {
+        let event = termnix::KeyEvent {
+            code: termnix::KeyCode::Tab,
+            modifiers: termnix::Modifiers::new(),
+        };
+        self.session
+            .enqueue_input(termnix::Input::Key(event))
+            .expect("failed to enqueue a key event");
+    }
+
+    /// Sends `ch` with control held, the way a terminal sends `C-x`.
+    pub fn send_ctrl(&mut self, ch: char) {
+        let event = termnix::KeyEvent {
+            code: termnix::KeyCode::Char(ch),
+            modifiers: termnix::Modifiers::new().ctrl(),
         };
         self.session
             .enqueue_input(termnix::Input::Key(event))
@@ -240,7 +277,14 @@ impl MamediffHarness {
         self.session
             .enqueue_input(termnix::Input::Key(event))
             .expect("failed to enqueue a key event");
+        self.wait_for_exit()
+    }
 
+    /// Pumps the session until the child exits, and returns its status.
+    ///
+    /// A child that ends on its own -- a failure no key asked for -- is waited
+    /// for this way, without a key to send first.
+    pub fn wait_for_exit(&mut self) -> std::process::ExitStatus {
         let deadline = Instant::now() + WAIT_TIMEOUT;
         loop {
             self.pump();

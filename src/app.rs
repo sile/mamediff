@@ -208,6 +208,10 @@ impl App {
                     self.scroll_if_need();
                 }
             }
+            Action::Reload => {
+                self.tree.reload()?;
+                self.scroll_if_need();
+            }
             Action::ToggleLegend => {
                 self.legend.toggle_hide();
             }

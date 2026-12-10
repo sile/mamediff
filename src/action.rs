@@ -29,6 +29,8 @@ pub enum Action {
     Discard,
     /// Unstage a staged chunk or file.
     Unstage,
+    /// Re-read both diffs, keeping the cursor on the node it is on.
+    Reload,
     /// Hide the legend if it is shown, and show it otherwise.
     ToggleLegend,
 }
@@ -54,6 +56,11 @@ impl Action {
             Self::Stage => tree.can_stage_or_discard(),
             Self::Discard => tree.can_stage_or_discard(),
             Self::Unstage => tree.can_unstage(),
+            // A reload is not about the cursor: it is worth running from the
+            // root, from a file, and while both diffs are empty -- which is
+            // the state a reader is in right after adding everything in
+            // another window.
+            Self::Reload => true,
             Self::ToggleLegend => true,
         }
     }
@@ -103,6 +110,15 @@ pub const BINDINGS: &[Binding] = &[
             ctrl('c'),
         ],
         action: Action::Quit,
+    },
+    // A reload is always shown, so it sits right under `Quit` rather than with
+    // the rows that change the index: those grey out when the cursor has
+    // nothing for them, and a row that comes and goes would move every row
+    // below it. The two rows at the top are the ones every state has.
+    Binding {
+        label: Some("(R)eload        "),
+        triggers: &[key(tuinix::KeyCode::Char('R')), ctrl('r')],
+        action: Action::Reload,
     },
     Binding {
         label: Some("(r)ecenter [C-l]"),
