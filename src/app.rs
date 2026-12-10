@@ -258,23 +258,24 @@ impl App {
     ///
     /// Returns whether the tree changed, which is what tells the caller
     /// whether the click is worth a redraw. A position outside the frame -- a
-    /// border, or the legend hung over it -- is not a click on a row.
+    /// border, or the blank rows below a tree shorter than the screen -- is not
+    /// a click on a row. A press on the legend's corner still is: the legend
+    /// covers a row of the tree without taking it away as a target.
     fn click(&mut self, position: tuinix::Position) -> Result<bool> {
-        let frame = Canvas::new(self.frame_row_start, self.terminal.size());
-        if !frame.frame_row_range().contains(&position.row) {
+        // A press is the one position that does not come from the drawing
+        // cursor: it arrives from the terminal, and stays a terminal row until
+        // here. `Canvas::frame_row_range` is a range of *tree* rows -- the
+        // drawing cursor counts content rows -- so testing a terminal row
+        // against it would be a test in the wrong unit, and `terminal.size()`
+        // is the height this test has always meant.
+        let Some(row) = click_target(
+            position,
+            self.terminal.size(),
+            self.frame_row_start,
+            self.tree.rows(),
+        ) else {
             return Ok(false);
-        }
-
-        // The frame draws tree row `n` at terminal row `n - frame_row_start`,
-        // so the tree row under the pointer is the terminal row it landed on
-        // plus the row the frame starts at. Reading `position.row` alone names
-        // a row a whole view too near the top once the frame has scrolled.
-        let row = position.row + self.frame_row_start;
-        // The tree's last row may be above the frame's last one when the tree
-        // is shorter than the screen; the blank rows below it are no row.
-        if row >= self.tree.rows() {
-            return Ok(false);
-        }
+        };
 
         // A click on the cursor's row is the `TAB` a reader means by clicking
         // what is already picked; any other row is walked up to the start of
@@ -308,6 +309,31 @@ impl App {
     }
 }
 
+/// The tree row the click at `position` names, or `None` if it names none.
+///
+/// `position` is a terminal row, and the two tests are about the two things
+/// that bound it. A position the terminal does not have is not a row of
+/// anything: one that a resize left in the queue can report a row below the
+/// screen. A tree row past the tree's last row is not a row the tree draws:
+/// the blank rows below a tree shorter than the screen are no row.
+fn click_target(
+    position: tuinix::Position,
+    size: tuinix::Size,
+    frame_row_start: usize,
+    tree_rows: usize,
+) -> Option<usize> {
+    if position.row >= size.rows {
+        return None;
+    }
+
+    // The frame draws tree row `n` at terminal row `n - frame_row_start`, so
+    // the tree row under the pointer is the terminal row it landed on plus the
+    // row the frame starts at. Reading `position.row` alone names a row a whole
+    // view too near the top once the frame has scrolled.
+    let row = position.row + frame_row_start;
+    if row >= tree_rows { None } else { Some(row) }
+}
+
 /// The view that puts `cursor_row` in the middle, the top, or the bottom of a
 /// frame `size` tall, in the order the `recenter` key cycles them.
 fn recenter(current: usize, cursor_row: usize, size: tuinix::Size) -> usize {
@@ -334,4 +360,53 @@ fn recenter(current: usize, cursor_row: usize, size: tuinix::Size) -> usize {
 )]
 fn poll(fds: &mut [libc::pollfd]) -> libc::c_int {
     unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, -1) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(row: usize) -> tuinix::Position {
+        tuinix::Position { row, col: 0 }
+    }
+
+    fn size(rows: usize) -> tuinix::Size {
+        tuinix::Size { rows, cols: 80 }
+    }
+
+    #[test]
+    fn a_click_above_the_scroll_still_names_a_row() {
+        // The frame has scrolled three rows, so screen row 0 is tree row 3.
+        // The test that compared a terminal row with a range of tree rows --
+        // `3..27` here -- dropped this click before the conversion ran.
+        let frame_row_start = 3;
+        assert_eq!(click_target(at(0), size(24), frame_row_start, 80), Some(3));
+        assert_eq!(click_target(at(2), size(24), frame_row_start, 80), Some(5));
+    }
+
+    #[test]
+    fn a_click_below_a_short_tree_names_no_row() {
+        // Nine tree rows on a 24-row screen: rows 9 and below are blank, and a
+        // click there is not a click on a row. With no offset the old guard's
+        // range covered the whole screen and let them through, so it is the
+        // tree's own height that has to stop them.
+        assert_eq!(click_target(at(8), size(24), 0, 9), Some(8));
+        assert_eq!(click_target(at(9), size(24), 0, 9), None);
+    }
+
+    #[test]
+    fn a_click_on_the_lowest_row_of_the_screen_is_tested_against_the_tree() {
+        // A 48-row tree scrolled a whole screen: row 23 of the screen is tree
+        // row 47, the tree's last row, and a click there lands. A 46-row tree
+        // puts two blank rows at the bottom of the screen, and the end of the
+        // tree is what refuses the click on the first of them.
+        assert_eq!(click_target(at(23), size(24), 24, 48), Some(47));
+        assert_eq!(click_target(at(23), size(24), 24, 46), None);
+    }
+
+    #[test]
+    fn a_click_the_terminal_does_not_have_names_no_row() {
+        assert_eq!(click_target(at(23), size(24), 0, 80), Some(23));
+        assert_eq!(click_target(at(24), size(24), 0, 80), None);
+    }
 }

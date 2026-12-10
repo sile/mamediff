@@ -253,12 +253,51 @@ fn a_click_names_the_row_it_covers_after_the_frame_scrolls() {
 }
 
 #[test]
+fn a_click_on_the_top_row_after_a_scroll_moves_the_cursor() {
+    let repo = tall_repo("click_after_scroll_top");
+    let mut app = e2e::MamediffHarness::open(&repo, &[]);
+
+    // Three notches is nine rows, which walks the view off the header, and
+    // `j` then puts the cursor nine rows down the screen: the click below is
+    // on the top row, which is tree row 9 and well inside the tree.
+    for _ in 0..3 {
+        app.scroll_down();
+    }
+    app.wait_until("the header to leave the frame", |h| {
+        !h.screen_contains("Unstaged changes")
+    });
+    for _ in 0..9 {
+        app.send_char('j');
+    }
+    app.wait_until("the cursor to be below the top row", |h| {
+        cursor_row(&h.visible_rows()) == Some(9)
+    });
+
+    // The cursor is dropped only if the test that asks whether the click is
+    // on screen compares its terminal row with a range of tree rows, which
+    // starts at 9.
+    app.click(0, 5);
+    app.wait_until("the cursor to move to the clicked row", |h| {
+        cursor_row(&h.visible_rows()) == Some(0)
+    });
+
+    let status = app.quit();
+    assert!(status.success(), "mamediff exited with {status:?}");
+}
+
+#[test]
 fn a_click_below_the_tree_changes_nothing() {
     let repo = e2e::repo_with_an_unstaged_change("click_below");
     let mut app = e2e::MamediffHarness::open(&repo, &[]);
 
     // The repository fits in the frame, so the bottom row is a blank one
-    // rather than a row of the tree.
+    // rather than a row of the tree. The tree fills the first seven rows, so
+    // row 5 is its last row of text and the cursor moves there; it is the
+    // click below that is dropped.
+    app.click(5, 5);
+    app.wait_until("the cursor to move to the clicked row", |h| {
+        cursor_row(&h.visible_rows()) == Some(5)
+    });
     let before = app.screen_text();
     app.click(23, 5);
     app.settle(Duration::from_millis(300));
