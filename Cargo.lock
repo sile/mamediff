@@ -16,7 +16,7 @@ checksum = "58f929b4d672ea937a23a1ab494143d968337a5f47e56d0815df1e0890ddf174"
 
 [[package]]
 name = "mamediff"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "libc",
  "noargs",
