@@ -12,9 +12,11 @@ reader can make it happen only by changing something first.
 
 The feature is therefore the key, not the reload. What this RFC decides is
 that the command gets one, which key it is, and that a reload that fails
-leaves what is on screen alone. It answers `R` -- the key a reader reaches for
-and the one mamediff cannot use, because `r` is `Recenter` and staying that
-way is a separate decision this RFC keeps open rather than settles.
+leaves what is on screen alone. It answers `R` and `C-r` -- the letter a
+reader reaches for and the control key a reader who does not want the shift
+reaches for next, both of which are free because `r` is `Recenter`. Whether
+`r` stays `Recenter` is a separate decision this RFC keeps open rather than
+settles.
 
 ## Motivation
 
@@ -53,8 +55,8 @@ owner-side rows:
 
 ```rust
 Binding {
-    label: Some("(R)eload        "),
-    triggers: &[key(tuinix::KeyCode::Char('R'))],
+    label: Some("(R)eload        [C-r]"),
+    triggers: &[key(tuinix::KeyCode::Char('R')), ctrl('r')],
     action: Action::Reload,
 },
 ```
@@ -63,6 +65,18 @@ The label is padded to the column the other labels end at, the way
 `(s)tage`, `(D)iscard`, and `(u)nstage` are, so the legend stays a column.
 `R` is uppercase for the same reason `H` is: the lowercase letter is taken,
 and the case is what the label puts in brackets.
+
+`C-r` is the second trigger, and it is written the way every other control
+key in the table is (`C-c`, `C-l`, `C-p`, `C-n`, `C-b`, `C-f`): lowercase,
+because the letter is the one the reader presses and control is what changes
+its meaning, not shift. No other row claims `C-r`, so the two triggers cannot
+disagree about what a press means.
+
+The two share a row rather than taking one each because the legend is a row
+per command and has only so many: a reload is one command with two ways to
+call it, the way `q` has `ESC` and `C-c`. The label puts the brackets on `R`
+and the control key after it, which is the order the `q` row also uses: the
+key a reader learns first is the one that is marked.
 
 `is_applicable` returns `true` unconditionally. Every other action is judged
 by whether the cursor gives it something to act on, and a reload is not about
@@ -160,23 +174,19 @@ should be able to call the same key's handler.
 mamediff shares with `less` and `vim` -- both bind reload to a key of its own
 and recenter to nothing, so there is no precedent to copy one way or the
 other. Making `r` reload and moving recenter somewhere else would break the
-habit of every reader who uses it, for a key that is one letter away. This
+habit of every reader who uses it, for a key that is one letter away. `C-r`
+takes the reader who wanted no shift without touching `r`, which is why the
+two rows of the design are enough. Whether `r` should still be the recenter
 is the open question below, not the design.
 
 ## Open questions
 
-- **`R` or something else?** `R` is the obvious letter and it is free, but
-  a reader who maps "reload" to a single key without shift (`git`'s `g r`,
-  `less`'s `R`, `vim`'s `:e`) may reach for `r` and get a recenter. The
-  expected answer is `R`, with the label's `(R)` doing what the brackets do
-  for every other row -- but a second trigger on `Ctrl-R` is what a reader
-  who wants no shift would expect, and whether `Ctrl-R` should be added
-  alongside is left open.
 - **Is `r` still `Recenter`?** The user this RFC is written for asks to
   avoid `r` if possible, and says so as a preference rather than a rule. The
   expected answer is yes for now: recenter is a key the reader has already
   learned, a reload that moves the view would be a recenter under another
-  name, and `r` is a candidate for the reload only if `R` is refused.
+  name, and with `R` and `C-r` both bound there is nothing left that `r`
+  has to carry.
 - **Should the failure message last until the next key, or until the next
   reload?** A message that lasts until any key is pressed is one the reader
   can miss by pressing the key after the one that failed. The expected
