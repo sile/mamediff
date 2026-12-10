@@ -105,6 +105,61 @@ worth an end-to-end case so it does not regress again -- the previous RFC's
 own test, `a_click_names_the_row_it_covers_after_the_frame_scroll`,
 checks the conversion but not this guard, which is why the bug survived it.
 
+### Where the guard came from
+
+The guard is not a mistake made once in `App::click`; it is a line that
+survived a move and a fix, and that history is why the closed RFC is right
+about the bug it found and wrong about the one it left.
+
+- `7966a5a` ("Update canvas test and fix bugs") wrote
+  `if !self.frame_row_range().contains(&position.col)` in what became
+  `Canvas::draw_at`: a copy of the row test with `col` in it, so it compared a
+  column against a range of rows and let a row through.
+- `aeb9237` (the move to tuinix 0.8) renamed the call and made it
+  `contains(&position.row)` -- the right field, the wrong framework: a
+  terminal row tested against a range of tree rows. `draw_at` subtracts
+  `frame_row_offset` immediately after, which is where the terminal row turns
+  into a frame row; the guard sits on the other side of that conversion.
+- `44cf52e` copied the guard into `App::click`, along with
+  `position.row - frame_row_start`, which is the same confusion with the sign
+  it would have had if the position were a tree row.
+- `8b350b4` fixed the sign -- `44cf52e`'s subtraction became an addition -- and
+  wrote `a_click_names_the_row_it_covers_after_the_frame_scroll`. The guard
+  was not touched, because the commit and the RFC's `## Outcome` tell the
+  story of a *conversion* that faced the wrong way: inside that story the
+  guard reads as "is it on screen?", which is a sound step to take before a
+  conversion. That it tests against a different unit's range is a second,
+  independent defect, so a green test on the conversion closed the item.
+
+### What `Canvas` has to do with it
+
+The same line is still in `Canvas::draw_at` and `Canvas::put_char`, and both
+are right there, but for a reason that does not make `App::click`'s copy
+right. Every caller draws through the *drawing cursor*, and `Canvas::new`
+documents that cursor as a row of the content, not of the terminal: `render_if_need` adds a skipped node's height to
+it, so on a scrolled frame the cursor starts at `frame_row_start` and only
+rises from there. Testing that row against `frame_row_range()` is therefore
+testing a tree row against a tree row, and it is correct. `draw_at`
+subtracting `frame_row_offset` is what puts the content row on the terminal.
+
+A click is the one position that does *not* come from the drawing cursor: it
+arrives from the terminal, so it is a terminal row, and it is the only caller
+that needs a terminal's height. That is the distinction the bug is made of,
+and it is worth saying in the fix's comment, because the guard's shape reads
+as reusable and is not.
+
+### The test the previous RFC should have written
+
+`a_click_names_the_row_it_covers_after_the_frame_scroll` scrolls one notch
+(`frame_row_start` becomes 3 on the 80-file tree) and clicks screen row 10,
+which is tree row 13: inside `3..27`, so the guard admits it. Every row the
+test can pick is admitted -- which is the defect it should have caught, made
+into the shape of the test. The rows the guard rejects are the top
+`frame_row_start` rows of the screen and the rows past the tree's end, so the
+regression case is a click on **screen row 0 or 1 after a scroll**, and a
+second one on a tree shorter than the screen with `frame_row_start` in the
+middle of the screen.
+
 The `frame_row_start` the fix depends on is the one the *drawing* used, and
 it is only up to date for the frame on screen because `render` is the last
 thing every input handler does. A click that arrives after a reload that
