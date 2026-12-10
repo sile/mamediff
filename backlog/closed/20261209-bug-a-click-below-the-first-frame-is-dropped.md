@@ -86,10 +86,14 @@ That means two tests, in this order:
    self.frame_row_start < self.tree.rows()`, which is the conversion the code
    already makes, tested against the number it belongs to.
 
-The frame's offset is then added exactly once, as it is today, and neither
-test needs `Canvas`: the first is the terminal's height and the second is the
-tree's, and a canvas built here only to ask for a range that is not the one
-being tested is how the two got confused.
+A screen row is 0-indexed and so is a tree row, and the two must not be mixed:
+row `0` of the screen is a row of the tree as long as the tree has one, and
+row `rows() - 1` of the tree is on the screen only while the frame holds it.
+Neither test needs `Canvas`.
+
+The frame's offset is then added exactly once, as it is today. A canvas built
+here only to ask for a range that is not the one being tested is how the two
+got confused, so the tests are made against the numbers themselves.
 
 A click on the legend's corner is still a click on the tree's row underneath
 it, which is what the closed RFC decided ("the whole row the tree draws is the
@@ -104,6 +108,21 @@ frame scrolled will move the cursor, which is the behavior wanted and is
 worth an end-to-end case so it does not regress again -- the previous RFC's
 own test, `a_click_names_the_row_it_covers_after_the_frame_scroll`,
 checks the conversion but not this guard, which is why the bug survived it.
+
+The row a click names is worth a pure function of its own -- the position,
+the terminal's size, the frame's offset and the tree's height -- so its cases
+can be tested without a terminal. The end-to-end case is then the one that
+needs the binary: a click on the top row of the screen after three notches,
+which is tree row 9 and was dropped before the fix.
+
+The second half of the fix is the one that is easy to get wrong twice. Once
+the height test no longer drops the screen's lower rows, the *tree's* end is
+the only thing left to stop a click on a blank row, and it does stop it as
+long as it is compared as `>=` against `rows()` and not `>`. A tree shorter
+than the screen is the case that exercises it, and the repository in
+`a_click_below_the_tree_changes_nothing` is exactly that, so its click on a
+row of the tree before the one below it is what proves the two are told
+apart.
 
 ### Where the guard came from
 
@@ -169,34 +188,25 @@ that stops being unconditional would reopen it.
 
 ## Outcome
 
-<!-- NOKORI_TODO: the one section written later, when `nokori close` moves
-this file. It stays empty while the bug is open, this comment and all, and
-the comment is deleted in the same edit that writes the section -- which is
-the close, since `close` refuses a file whose outcome is still empty.
+Fixed by [pull request #37](https://github.com/sile/mamediff/pull/37), merged
+as `941d8a8`; the branch's own commit is `6e6aa3f`.
 
-The sections above are written before the item moves: by the time `nokori
-close` moves this file, they are written and their comments are gone.
+`App::click` asks `click_target`, a free function of the position, the
+terminal's size, the frame's offset and the tree's height: it rejects a row
+the terminal does not have, converts the rest into a tree row, and rejects a
+row past the tree's last. The tests are the two the fix calls for, against
+the numbers they are about, and the comment above says why the guard `Canvas`
+keeps is a test of a tree row and this one is not. The cases are unit tests
+of `click_target` because a canvas is only reachable through a terminal.
 
-Those sections may be rewritten as long as the item is open, as often as the
-understanding changes. What they may not become is a description of work
-already done.
+End to end, `a_click_on_the_top_row_after_a_scroll_moves_the_cursor` clicks
+screen row 0 after three notches, which is tree row 9: one of the rows the old
+guard refused. `a_click_below_the_tree_changes_nothing` now clicks a row of
+the tree before the blank row below it, so it shows the two are told apart and
+not only that the blank row is refused. The new tests were run against the
+code before the fix and fail there.
 
-Say what fixed it -- the commit, the pull request, or the item that did the
-work if it happened somewhere else -- and anything the fix learned that the
-report did not say.
-
-To refer to another item, link it:
-[20261114-bug-empty-input](../closed/20261114-bug-empty-input.md). Link only an item
-that is already closed: never link one that is still open, not even as
-background. The rule is about this section and not the file: a closed item
-may not cite an open one, while an open item may cite either, so a section
-above this one may link an open item. Run `nokori explain references` for the
-paths and the rule.
-
-Once this section is written, treat the file as closed: do not
-edit any part of it again, and append nothing later. If something turns up
-later, leave the file as it is and open a new item that cites this one and
-acts on it.
-
-Delete this comment in the same edit that writes the section, and commit both
-together with the move. -->
+The first `a_click_on_the_top_row_after_a_scroll_moves_the_cursor` scrolled
+with `Ctrl-f`, which is the page-down binding and not a notch, so the view
+moved further than the test counted. The wheel is what a reader uses to
+scroll a few rows, and the helper in `tests/e2e/mod.rs` sends a notch.
