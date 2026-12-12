@@ -234,10 +234,11 @@ impl App {
 
         let rows = self.tree.rows();
         let frame_rows = self.terminal.size().rows;
-        self.frame_row_start = self
-            .frame_row_start
-            .saturating_add_signed(step)
-            .min(rows.saturating_sub(frame_rows));
+        self.frame_row_start = bound_frame_start(
+            self.frame_row_start.saturating_add_signed(step),
+            rows,
+            self.terminal.size(),
+        );
 
         let last_row = self.frame_row_start + frame_rows - 1;
         let cursor_row = self.tree.cursor_row();
@@ -310,6 +311,9 @@ impl App {
         if !(self.frame_row_start..frame_row_end).contains(&cursor_row) {
             self.frame_row_start = cursor_row.saturating_sub(terminal_rows / 2);
         }
+
+        self.frame_row_start =
+            bound_frame_start(self.frame_row_start, self.tree.rows(), self.terminal.size());
     }
 }
 
@@ -336,6 +340,19 @@ fn click_target(
     // view too near the top once the frame has scrolled.
     let row = position.row + frame_row_start;
     if row >= tree_rows { None } else { Some(row) }
+}
+
+/// The frame start a tree of `tree_rows` rows allows: the one `scroll` bounds
+/// to, which is where the frame starts that leaves the tree's last row on the
+/// screen's last row, or `0` when the tree is shorter than the screen.
+///
+/// A reload reads a tree that is not the one the frame was computed for, so it
+/// can leave the start past the last row the new tree has -- a window on
+/// nothing, with the tree drawn above the first row of the screen. The bound
+/// is the same one a scroll applies, and it is applied by everything that
+/// scrolls for the cursor, because any of them can follow a tree that shrank.
+fn bound_frame_start(frame_row_start: usize, tree_rows: usize, size: tuinix::Size) -> usize {
+    frame_row_start.min(tree_rows.saturating_sub(size.rows))
 }
 
 /// The view that puts `cursor_row` in the middle, the top, or the bottom of a
@@ -412,5 +429,23 @@ mod tests {
     fn a_click_the_terminal_does_not_have_names_no_row() {
         assert_eq!(click_target(at(23), size(24), 0, 80), Some(23));
         assert_eq!(click_target(at(24), size(24), 0, 80), None);
+    }
+
+    #[test]
+    fn a_frame_past_the_end_of_its_tree_is_bound_to_the_last_one() {
+        // The start a reload can leave: a tree of sixty rows scrolled to its
+        // last screenful, and then a tree of three. Three rows on a 24-row
+        // screen only allow the frame to start at `0`, which is where the
+        // third row lands on screen row 2.
+        assert_eq!(bound_frame_start(59, 3, size(24)), 0);
+        // A tree taller than the screen keeps the start a scroll would have
+        // stopped at, and one that would fit keeps it at the top.
+        assert_eq!(bound_frame_start(59, 60, size(24)), 36);
+        assert_eq!(bound_frame_start(59, 20, size(24)), 0);
+        // A start that is already allowed is left alone: the bound is a bound,
+        // not a recenter.
+        assert_eq!(bound_frame_start(30, 60, size(24)), 30);
+        // An empty tree is the same as one shorter than the screen.
+        assert_eq!(bound_frame_start(59, 0, size(24)), 0);
     }
 }

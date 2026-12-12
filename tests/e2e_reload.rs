@@ -109,6 +109,75 @@ fn a_reload_keeps_the_cursor_on_its_node() {
 }
 
 #[test]
+fn a_reload_that_shortens_the_tree_scrolls_the_frame_back_onto_it() {
+    // Eighty files, so that the frame has somewhere far down to be scrolled to,
+    // and then only the last one left changed beside the program: the reload
+    // reads a tree of three rows -- the unstaged header and one open file --
+    // where it was looking at row 59 of a tree of eighty.
+    use e2e::repo_with_many_unstaged_changes;
+
+    let repo = repo_with_many_unstaged_changes("reload_shortens_tree", 80, 1);
+    let mut app = e2e::MamediffHarness::open(&repo, &[]);
+    app.wait_for_text("f01.txt");
+
+    // Down to the last file, one key at a time, so that the frame follows the
+    // cursor the way a reader's does: one row per key, waiting each time for
+    // the mark to have moved, since a key enqueued before the last one has
+    // been read is one row of a jump the screen never shows. `l` opens the
+    // unstaged header and steps into the first file, and `j` walks the files
+    // from there; the cursor starts on the header, whose siblings are the
+    // staged one.
+    app.send_char('l');
+    app.wait_until("the cursor to reach the first file", |h| {
+        h.visible_rows()
+            .iter()
+            .any(|r| r.contains(">|") && r.contains("f01.txt"))
+    });
+    for i in 2..=80 {
+        app.send_char('j');
+        app.wait_until(&format!("the cursor to reach f{i:02}.txt"), |h| {
+            h.visible_rows()
+                .iter()
+                .any(|r| r.contains(">|") && r.contains(&format!("f{i:02}.txt")))
+        });
+    }
+    // The bottom of the tree: the frame has stopped at the start that leaves
+    // the staged header on the screen's last row, and `f80.txt` is the row
+    // above it.
+    app.wait_until("the end of the tree", |h| {
+        h.visible_rows()
+            .last()
+            .is_some_and(|r| r.contains("Staged changes"))
+    });
+
+    // Everything but the last file is reverted, outside the program.
+    let status = std::process::Command::new("git")
+        .args(["checkout", "--", ".", ":!f80.txt"])
+        .current_dir(&repo)
+        .status()
+        .expect("run git checkout");
+    assert!(status.success(), "git checkout failed");
+
+    app.send_char('R');
+    app.wait_until("the shortened tree", |h| {
+        h.screen_contains("f80.txt") && !h.screen_contains("f79.txt")
+    });
+
+    // The frame is a window on the tree: with three rows left, the tree is at
+    // the top of the screen and the last unstaged row is drawn.
+    assert!(
+        app.visible_rows()
+            .first()
+            .is_some_and(|r| r.contains("Unstaged changes")),
+        "the tree should start at the top of the screen:\n{}",
+        app.screen_text()
+    );
+
+    let status = app.quit();
+    assert!(status.success(), "mamediff exited with {status:?}");
+}
+
+#[test]
 fn a_reload_that_fails_ends_the_program_like_a_failed_stage() {
     let repo = repo_with_an_unstaged_change("reload_fails");
 
