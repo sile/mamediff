@@ -7,14 +7,25 @@ still has rows, but none of them is drawn because the frame starts below the
 last one. The next key pressed scrolls it back, which is why it looks like a
 redraw rather than a state.
 
-The reload itself is fine. What is missing is the one adjustment every other
-path makes: `Action::Reload` calls `scroll_if_need()`, and that only moves the
-frame when the *cursor* is outside it. When a reload shortens the tree, the
-cursor is walked up to a node that survives -- `DiffTreeWidget::reload` does
-that itself -- and that node is off the screen in exactly the same way, but if
-the cursor ends inside the frame the frame is never moved, and if it ends
-*above* the frame, `scroll_if_need` puts it back into the frame while leaving
-`frame_row_start` where it was, past the tree's last row.
+The reload itself is fine, and so is the cursor. What is stale is
+`frame_row_start`: after the reload it can be a row the shortened tree no
+longer has, and then the frame is a window on nothing. `Action::Reload` does
+call `scroll_if_need()` -- but that is a check on the *cursor*, "is it inside
+the frame?", and a stale start can still contain a valid cursor. In the
+reproduction the frame starts at 59 and holds rows 59..83; the cursor lands on
+tree row 1, which is outside that range, so `scroll_if_need` does run. It sets
+the start to `cursor_row.saturating_sub(terminal_rows / 2)`, and with a
+terminal of about 36 rows and a cursor of 1 that subtraction saturates to `0`
+-- a start that is inside the tree only because it happens to be zero.
+
+So there are two ways out of a shortened tree and only one of them was
+thought about. When the cursor ends *below* a frame start that happens to
+contain it (tree of 60 rows, start 59, cursor 59), `scroll_if_need` does
+nothing at all, and the frame start stays 59 until a scroll bounds it. When it
+ends *above*, `scroll_if_need` recenters on the cursor, and the recenter is
+right only by accident: its `saturating_sub` hides the stale start instead of
+clamping it, and it would leave the start past the tree's end for any cursor
+whose row is less than half the screen away from the old start.
 
 The smallest input is a tree taller than the screen, the frame scrolled near
 the bottom, and a reload that empties or shortens it: the whole tree is then
@@ -59,11 +70,12 @@ fn scroll_if_need(&mut self) {
 ```
 
 It asks whether the cursor is in the frame and, when it is not, puts the
-cursor's row back into it. It never asks whether `frame_row_start` is a row
-the tree has. `App::scroll` does bound it, with
-`.min(rows.saturating_sub(frame_rows))`, and so does `handle_resize` by
-starting from the cursor -- but a reload changes `tree.rows()` without going
-through either.
+cursor's row back into it -- by replacing the start, not by bounding it. It
+never asks whether `frame_row_start` is a row the tree has, and a cursor
+inside a stale frame is the case it does not handle at all. `App::scroll`
+does bound it, with `.min(rows.saturating_sub(frame_rows))`, and so does
+`handle_resize` by starting from the cursor -- but a reload changes
+`tree.rows()` without going through either.
 
 ## Expected behavior
 
@@ -78,22 +90,27 @@ new tree, and the cursor is inside it.
 
 ## Notes
 
-- The same gap is why the reload arm calls `scroll_if_need` at all: it was
-  added for the cursor, on the assumption that a shortened tree always moves
-  the cursor out of the frame. It does not; `reload` walks the cursor to the
-  nearest surviving node, which is often a file near the top, and
-  `scroll_if_need` then recenters on it without bounding the start.
+- The frame start is the thing that goes stale, not the cursor: the
+  reproduction's cursor is on a node that exists, at row 1 of a tree that
+  exists, and both are right. Only `frame_row_start` still names row 59 of a
+  tree of three rows, because nothing that reload calls compares it to the
+  new `tree.rows()`.
 - Clamping only the reload arm would fix `R` and leave the same hole in
   `stage` and `discard`, which shorten the tree the same way and call
   `scroll_if_need` the same way. The bound belongs in `scroll_if_need`, or in
   a helper both it and `scroll` use, and not in one caller.
-- `scroll_if_need` computing `frame_row_end` before any bound is also what
-  makes the empty case look like a scroll rather than a clamp: with a tree of
-  two rows and `frame_row_start` of 59, the range `59..83` does not contain
-  the cursor at row 0, so the cursor is recentered and the frame is set to
-  `0`, which is right by accident. A tree of three rows leaves
-  `frame_row_start` at 59 with the cursor at row 1, inside a frame that holds
-  rows 59..83 -- the state this report is about.
+- The recenter `cursor_row.saturating_sub(terminal_rows / 2)` is why this
+  looks intermittent rather than always broken. With a cursor on row 0 or 1
+  and a terminal around 36 rows it evaluates to `0`, so a tree that keeps no
+  file the cursor was on, or one near the top, lands on a start that is
+  correct by accident, and the report of the blank screen looks like it
+  depends on the shape of what is left. It does not: it is the one case where
+  the saturation does not rescue the start.
+- The fix belongs where the start is already seen to be wrong: a bound of
+  `frame_row_start` against the new `tree.rows()`, the same one `scroll`
+  applies. A reload wants that bound whether or not the cursor needed moving,
+  which is why the reload arm calling `scroll_if_need` after `reload` is not
+  enough on its own.
 
 ## Outcome
 
