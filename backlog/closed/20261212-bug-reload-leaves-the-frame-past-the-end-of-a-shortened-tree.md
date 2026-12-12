@@ -114,38 +114,37 @@ new tree, and the cursor is inside it.
 
 ## Outcome
 
-<!-- NOKORI_TODO: the one section written later, when `nokori close` moves
-this file. It stays empty while the bug is open, this comment and all, and
-the comment is deleted in the same edit that writes the section -- which is
-the close, since `close` refuses a file whose outcome is still empty.
+Fixed in `980a5dd`, merged as `15816c9` (pull request
+[#39](https://github.com/sile/mamediff/pull/39)).
 
-The sections above are written before the item moves: by the time `nokori
-close` moves this file, they are written and their comments are gone.
+The bound a scroll already applied to its start is now its own function,
+`bound_frame_start`, and `scroll_if_need` applies it after it has put the
+cursor back into the frame: a reload, a `stage` and a `discard` all end there,
+and all of them can follow a tree that shrank, so the bound went into that one
+function rather than into the reload arm. `scroll` calls the same function, so
+where a frame may start is written once.
 
-Those sections may be rewritten as long as the item is open, as often as the
-understanding changes. What they may not become is a description of work
-already done.
+Both shapes in the summary are gone with that one bound, and the difference
+this section has to record is in how the report was understood, not in what
+was done. The first reading was that `scroll_if_need` had been skipped -- that
+a shortened tree moves the cursor out of the frame, so the cursor's check
+would have caught it and something must have gone wrong before it. It does not
+move the cursor out. The cursor the reload leaves is a valid node, and a frame
+drawn past the end of the tree is often a frame that still contains it; the
+blank screen came from the start never being compared with the new tree, at
+all.
 
-Say what actually happened, and name the change that fixed it; link the
-commit or pull request when there is one.
+The reproduction this file first offered was also not the one the test uses.
+A tree of two rows was said to look fixed because the recenter saturates to
+`0`, which it does, but the tree that reproduced the report -- three rows,
+cursor on the row above the staged header -- took its blank screen from the
+same stale start with no help from the saturation. So the saturation was a
+reason the bug looked intermittent, not a way out of it, and the fix does not
+rely on it: the frame is now the start a tree of that size allows, whatever
+the cursor's row is.
 
-To refer to another item, link it:
-[20261114-bug-empty-input](../closed/20261114-bug-empty-input.md). Link only an item
-that is already closed: never link one that is still open, not even as
-background. The rule is about this section and not the file: a closed item
-may not cite an open one, while an open item may cite either, so a section
-above this one may link an open item. Run `nokori explain references` for the
-paths and the rule.
-
-When the fix differs from what the sections above expected, say so here rather
-than editing them: those sections record what was thought while the bug was
-open, and rewriting them erases the very difference that is worth knowing.
-
-Once this section is written, treat the file as closed: do not
-edit any part of it again, and append nothing later. If something turns up
-later -- most of all, if this turns out not to have been a bug -- leave the
-file as it is and open a new item (an RFC or another bug) that cites this one
-and acts on it.
-
-Delete this comment in the same edit that writes the section, and commit both
-together with the move. -->
+A unit test pins the bound (past the end, taller than the screen, already
+inside it, and an empty tree), and an end-to-end test scrolls a tree of eighty
+files to its end, reverts all but one of them beside the program, presses `R`,
+and checks that the three rows that are left start at the top of the screen.
+The end-to-end test fails without the change.
