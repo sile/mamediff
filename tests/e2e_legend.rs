@@ -126,6 +126,39 @@ fn the_legend_stays_whole_after_scrolling() {
 }
 
 #[test]
+fn the_reload_row_lists_both_of_its_keys() {
+    let repo = repo_with_an_unstaged_change("legend_reload_row");
+    let mut app = e2e::MamediffHarness::open(&repo, &[]);
+
+    let rows = app.visible_rows();
+    let reload = rows
+        .iter()
+        .find(|r| r.contains("(R)eload"))
+        .unwrap_or_else(|| panic!("no reload row on screen:\n{}", app.screen_text()));
+    assert!(
+        reload.contains("[C-r]"),
+        "the reload row should name C-r as well as R:\n{}",
+        app.screen_text()
+    );
+    // The row is the width the other rows are, so the box does not grow for it.
+    let q = rows
+        .iter()
+        .find(|r| r.contains("(q)uit"))
+        .expect("the quit row");
+    let reload_cols = reload.chars().count();
+    let q_cols = q.chars().count();
+    assert_eq!(
+        reload_cols,
+        q_cols,
+        "the reload row should be as wide as the quit row:\n{}",
+        app.screen_text()
+    );
+
+    let status = app.quit();
+    assert!(status.success(), "mamediff exited with {status:?}");
+}
+
+#[test]
 fn h_hides_the_legend_and_h_brings_it_back() {
     let repo = repo_with_an_unstaged_change("legend_toggle");
     let mut app = e2e::MamediffHarness::open(&repo, &[]);
