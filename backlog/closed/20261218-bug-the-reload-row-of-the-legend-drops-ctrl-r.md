@@ -93,3 +93,20 @@ is (`C-c`, `C-l`, `C-p`, `C-n`, `C-b`, `C-f`).
 
 ## Outcome
 
+Fixed in `bf9ab83`, merged as `164e1d3` (pull request
+[#40](https://github.com/sile/mamediff/pull/40)).
+
+The reload row's label is now `(R)eload   [C-r]`: `(R)eload` padded with three
+spaces to 11 columns, `[C-r]` closing the row at 16, the width `(q)uit
+[ESC,C-c]` already has. The legend's box does not change shape, and the RFC's
+label, which put the chord after the padding and was 21 columns, was not
+taken.
+
+The hole the notes name is closed from both sides.
+`every_trigger_is_named_in_its_label` in `tests/bindings.rs` walks every
+binding and fails when a trigger is not written in its row's label -- the label
+is what the legend draws and the triggers are what the table resolves, and this
+is the first thing that compares them. `the_reload_row_lists_both_of_its_keys`
+in `tests/e2e_legend.rs` reads the row off the screen and checks that it names
+`C-r` and is the width the `(q)uit` row is.
+
