@@ -116,7 +116,7 @@ pub const BINDINGS: &[Binding] = &[
     // nothing for them, and a row that comes and goes would move every row
     // below it. The two rows at the top are the ones every state has.
     Binding {
-        label: Some("(R)eload        "),
+        label: Some("(R)eload   [C-r]"),
         triggers: &[key(tuinix::KeyCode::Char('R')), ctrl('r')],
         action: Action::Reload,
     },
