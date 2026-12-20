@@ -92,24 +92,24 @@ impl DiffTreeWidget {
             .is_some_and(|b| b)
     }
 
-    /// Moves the cursor one row up, opening the parent it lands in. Returns
-    /// whether the cursor moved.
+    /// Moves the cursor one row up, opening what has to be open for the row it
+    /// lands on to be drawn. Returns whether the cursor moved.
     pub fn cursor_up(&mut self) -> Result<bool> {
         if let Some(new_cursor) = self.root_node.cursor_up(&self.cursor) {
             self.cursor = new_cursor;
-            self.expand_parent()?;
+            self.expand_to_draw_cursor()?;
             Ok(true)
         } else {
             Ok(false)
         }
     }
 
-    /// Moves the cursor one row down, opening the parent it lands in. Returns
-    /// whether the cursor moved.
+    /// Moves the cursor one row down, opening what has to be open for the row
+    /// it lands on to be drawn. Returns whether the cursor moved.
     pub fn cursor_down(&mut self) -> Result<bool> {
         if let Some(new_cursor) = self.root_node.cursor_down(&self.cursor) {
             self.cursor = new_cursor;
-            self.expand_parent()?;
+            self.expand_to_draw_cursor()?;
             Ok(true)
         } else {
             Ok(false)
@@ -196,7 +196,12 @@ impl DiffTreeWidget {
                 self.root_node.toggle(&self.cursor)?;
                 break;
             }
-            if !self.cursor_down()? {
+            // A plain move down, not [`Self::cursor_down`]: that one opens the
+            // node it lands on so the cursor's row is drawn, and opening nodes
+            // is the loop's own decision, made by the toggle above.
+            if let Some(new_cursor) = self.root_node.cursor_down(&self.cursor) {
+                self.cursor = new_cursor;
+            } else {
                 break;
             }
         }
@@ -208,6 +213,34 @@ impl DiffTreeWidget {
     fn expand_parent(&mut self) -> Result<()> {
         if let Some(parent) = self.cursor.parent() {
             self.root_node.get_node_mut(&parent)?.expanded = true;
+        }
+        Ok(())
+    }
+
+    /// Opens the node at the cursor along with every node above it, which is
+    /// what it takes for the cursor's own row to be drawn.
+    ///
+    /// `expand_parent` opens the ancestor that draws the cursor's row, which
+    /// is all a move into a child needs. A vertical move lands on the next
+    /// node below the one it left, and that node draws its children only when
+    /// it is open itself: a closed node draws its own row and nothing under
+    /// it, so a cursor that lands on it is a cursor whose next move is onto a
+    /// row that is not drawn. Opening the node the cursor lands on is what
+    /// keeps the row it is on and the row it moves to in the tree the screen
+    /// draws.
+    fn expand_to_draw_cursor(&mut self) -> Result<()> {
+        let mut path = self.cursor.path.clone();
+        loop {
+            let node = self
+                .root_node
+                .get_node_mut(&Cursor { path: path.clone() })?;
+            node.expanded = true;
+            // The root's two children are the phases, and the root itself
+            // draws nothing: the walk stops when only the root is above.
+            if path.len() <= 2 {
+                break;
+            }
+            path.0.pop();
         }
         Ok(())
     }
@@ -484,6 +517,10 @@ impl DiffTreeNode {
         self.get_node(cursor).is_ok()
     }
 
+    fn node_at(&self, cursor: &Cursor) -> Option<&Self> {
+        self.get_node(cursor).ok()
+    }
+
     /// The cursor of the first node that starts at row `row` counted from this
     /// node's first row.
     ///
@@ -642,9 +679,18 @@ impl DiffTreeNode {
         loop {
             base_cursor = base_cursor.parent()?;
 
-            let mut next_cursor = base_cursor.next_sibling();
+            let sibling = base_cursor.next_sibling();
+            if self.node_at(&sibling).is_none() {
+                continue;
+            }
+
+            let mut next_cursor = sibling;
             while next_cursor.path.len() < cursor.path.len() {
-                next_cursor = next_cursor.first_child();
+                let child = next_cursor.first_child();
+                if self.node_at(&child).is_none() {
+                    break;
+                }
+                next_cursor = child;
             }
 
             if self.is_valid_cursor(&next_cursor) {
@@ -1108,5 +1154,73 @@ mod tests {
         tree.cursor_to_level_start(6);
         tree.cursor_to_level_start(tree.rows() + 10);
         assert_eq!(path(&tree), [0, 0, 1], "the cursor should not have moved");
+    }
+
+    #[test]
+    fn cursor_down_opens_the_file_it_lands_on() {
+        // `f2` stands closed as `new_file_diff_node` makes it. The last line of
+        // `f1` has no sibling, so the walk climbs to its file and takes `f2`,
+        // the next file: the cursor lands on `f2`, which is opened for it.
+        let mut tree = opened();
+        tree.root_node.children[0].children[1].expanded = false;
+        tree.cursor_to_level_start(5);
+        assert_eq!(path(&tree), [0, 0, 0, 0, 2]);
+        assert!(tree.cursor_down().expect("cursor_down should move"));
+        assert_eq!(path(&tree), [0, 0, 1]);
+        assert!(tree.root_node.children[0].children[1].expanded);
+    }
+
+    #[test]
+    fn the_move_after_landing_on_a_closed_file_is_on_a_row_the_tree_draws() {
+        // The bug: the cursor landed on the closed file and the next move took
+        // its first child, which a closed file does not draw. With the file
+        // opened for the cursor, the second move lands on the chunk row, and
+        // that row is inside the tree's own count.
+        let mut tree = opened();
+        tree.root_node.children[0].children[1].expanded = false;
+        tree.cursor_to_level_start(5);
+        assert!(tree.cursor_down().expect("the first move down"));
+        assert_eq!(path(&tree), [0, 0, 1]);
+        assert!(tree.cursor_down().expect("the second move down"));
+        assert_eq!(path(&tree), [0, 1, 0]);
+        assert!(tree.cursor_row() < tree.rows());
+    }
+
+    #[test]
+    fn cursor_up_opens_the_closed_file_it_lands_on() {
+        // The other side of the same walk: from the staged file, `cursor_up`
+        // goes back to the file above it -- the closed `f2` -- and there is no
+        // sibling to step back to at that depth.
+        let mut tree = opened();
+        tree.root_node.children[0].children[1].expanded = false;
+        tree.cursor_to_level_start(8);
+        assert!(tree.cursor_up().expect("cursor_up should move"));
+        // `cursor_up` has no sibling to step to from the staged file, so it
+        // climbs to the phase and takes the previous sibling's last child:
+        // `f2`, which is the file above it in the tree. The walk lands on a
+        // closed file all the same, and the move opens it for the cursor the
+        // way the move down does.
+        assert_eq!(path(&tree), [0, 0, 1]);
+        assert!(tree.root_node.children[0].children[1].expanded);
+        assert!(tree.cursor_row() < tree.rows());
+    }
+
+    #[test]
+    fn cursor_up_opens_the_closed_file_it_descends_into() {
+        // From the staged file, `cursor_up` has no sibling to step back to and
+        // climbs to the phase above it: the previous sibling's last child is
+        // `f2`, which stands closed. The walk descends into the previous
+        // sibling whether or not it is open, so the file it comes down into is
+        // opened for the cursor.
+        let mut tree = opened();
+        // The staged file is opened here so that the cursor can start on it:
+        // the fixture leaves it closed, and a closed file draws one row.
+        tree.root_node.children[1].children[0].expanded = true;
+        tree.root_node.children[0].children[1].expanded = false;
+        tree.cursor_to_level_start(8);
+        assert_eq!(path(&tree), [0, 1, 0]);
+        assert!(tree.cursor_up().expect("cursor_up should move"));
+        assert_eq!(path(&tree), [0, 0, 1]);
+        assert!(tree.root_node.children[0].children[1].expanded);
     }
 }
