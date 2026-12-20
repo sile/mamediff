@@ -106,3 +106,42 @@ drawn for the next move and the one after it.
 
 ## Outcome
 
+Fixed in `39317cf`, merged as `611e43d` (pull request
+[#41](https://github.com/sile/mamediff/pull/41)).
+
+The row the cursor lands on and the row the next move takes are now drawn.
+`DiffTreeWidget::cursor_up` and `cursor_down` call `expand_to_draw_cursor`
+in place of `expand_parent`: it opens the node the cursor lands on and every
+node above it (stopping at the phases, since the root draws nothing), so a
+vertical move into a closed file draws the file's row and, for the move after
+it, its chunk rows. `expand_parent` is still what `cursor_right` calls, where
+only the ancestor drawing the child's row has to be open.
+
+`DiffTreeNode::cursor_down` is stricter about what it returns as well: it skips
+an ancestor whose next sibling is missing, and it stops descending at a node
+whose first child is missing instead of building a cursor whose `path` is out
+of the tree. `cursor_up` is left as it was. Its own walk has the same hole
+from the other side -- the `children.len() - 1` descent can land on a child of
+a closed node --
+and the opening, not the walk, is what closes it now: a node a vertical move
+lands on is opened at once, so a child the descent steps into is always a row
+the cursor drew.
+
+`expand_if_possible` does not use the opening move. It has to stop early when
+opening one more node would make the tree taller than the screen, and the
+opening move would have opened a file the loop had not decided to open yet:
+that was the failure in `e2e_diff_options::the_configured_diff_does_not_hide_the_changes`
+when the opening move went in. `expand_if_possible` now calls
+`DiffTreeNode::cursor_down` directly, without opening what it lands on.
+
+Five unit tests pin the move
+(`cursor_down_opens_the_file_it_lands_on`,
+`the_move_after_landing_on_a_closed_file_is_on_a_row_the_tree_draws`,
+`cursor_up_opens_the_closed_file_it_lands_on`,
+`cursor_up_opens_the_closed_file_it_descends_into`), and two e2e tests read
+the screen under the new rule: a reload that shortens the tree now waits for
+the last file to stand open rather than for the staged header to be the last
+row, and `e2e_wheel` checks that `j` lands on the next file rather than one
+screen row below where the cursor was -- the row change a `j` makes is now
+the height of the file it opens, not one.
+
