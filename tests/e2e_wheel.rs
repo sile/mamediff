@@ -258,8 +258,9 @@ fn a_click_on_the_top_row_after_a_scroll_moves_the_cursor() {
     let mut app = e2e::MamediffHarness::open(&repo, &[]);
 
     // Three notches is nine rows, which walks the view off the header, and
-    // `j` then puts the cursor nine rows down the screen: the click below is
-    // on the top row, which is tree row 9 and well inside the tree.
+    // `j` then puts the cursor on the next file of the tree: the click below
+    // is on the top row of the screen, which is well inside the tree, so the
+    // cursor has somewhere to go down from.
     for _ in 0..3 {
         app.scroll_down();
     }
@@ -269,8 +270,8 @@ fn a_click_on_the_top_row_after_a_scroll_moves_the_cursor() {
     for _ in 0..9 {
         app.send_char('j');
     }
-    app.wait_until("the cursor to be below the top row", |h| {
-        cursor_row(&h.visible_rows()) == Some(9)
+    app.wait_until("the cursor to leave the top row", |h| {
+        cursor_row(&h.visible_rows()).is_some_and(|r| r != 0)
     });
 
     // The cursor is dropped only if the test that asks whether the click is
@@ -342,8 +343,11 @@ fn the_wheel_does_not_become_the_cursor_keys() {
         app.screen_text()
     );
 
-    // A key is still a key: `j` moves the cursor one row of the tree and the
-    // view not at all, since the cursor is still well inside the frame.
+    // A key is still a key: `j` moves the cursor to the next node of the tree
+    // -- the next file, here -- and the view not at all, since that row is
+    // still well inside the frame. The file the cursor lands on opens for it,
+    // so its chunk is drawn under the cursor and the row of the cursor is the
+    // file's own row, not the one below it.
     app.send_char('j');
     app.wait_until("the cursor to move", |h| {
         let rows = h.visible_rows();
@@ -358,10 +362,10 @@ fn the_wheel_does_not_become_the_cursor_keys() {
         "`j` should not scroll the view:\n{}",
         app.screen_text()
     );
-    assert_eq!(
-        cursor_row(&rows),
-        Some(cursor_scrolled + 1),
-        "`j` should move the cursor one row down, not a notch's three:\n{}",
+    let cursor = cursor_row(&rows).expect("a cursor row");
+    assert!(
+        tree_text(&rows[cursor]).contains("f06.txt"),
+        "`j` should move the cursor to the next file, not a notch's three rows:\n{}",
         app.screen_text()
     );
     let status = app.quit();

@@ -141,13 +141,13 @@ fn a_reload_that_shortens_the_tree_scrolls_the_frame_back_onto_it() {
                 .any(|r| r.contains(">|") && r.contains(&format!("f{i:02}.txt")))
         });
     }
-    // The bottom of the tree: the frame has stopped at the start that leaves
-    // the staged header on the screen's last row, and `f80.txt` is the row
-    // above it.
-    app.wait_until("the end of the tree", |h| {
+    // The last file stands open for the cursor that landed on it, which is
+    // what the screen shows: no `…` follows `f80.txt`, and its chunk is drawn
+    // under it.
+    app.wait_until("the last file to open", |h| {
         h.visible_rows()
-            .last()
-            .is_some_and(|r| r.contains("Staged changes"))
+            .iter()
+            .any(|r| r.contains("f80.txt") && !r.contains('…'))
     });
 
     // Everything but the last file is reverted, outside the program.
